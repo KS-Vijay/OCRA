@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ORCA-Agents | Marine Ecosystem Collaborative Advisory Platform</title>
+    <!-- Modern Typography: Outfit & Space Grotesk -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet GIS CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <!-- Top Header Bar -->
+    <header class="app-header">
+        <div class="brand-section">
+            <div class="logo-badge">
+                <span class="logo-icon">🌊</span>
+                <div class="pulse-indicator" title="Connected to Real-time Marine Stream"></div>
+            </div>
+            <div class="title-meta">
+                <div class="app-title">ORCA-AGENTS <span class="badge-v1">v1.0</span></div>
+                <div class="app-subtitle">Evidence-Based Marine Ecosystem Advisory • SIH 2026</div>
+            </div>
+        </div>
+
+        <!-- Global Region & Persona Selectors -->
+        <div class="header-controls">
+            <!-- Maritime Region Selector -->
+            <div class="control-group">
+                <label for="regionSelect">Maritime Sector:</label>
+                <select id="regionSelect" class="styled-select">
+                    <option value="bay_of_bengal" selected>Bay of Bengal (Vizag / Chennai)</option>
+                    <option value="arabian_sea">Arabian Sea (Kochi / Mumbai)</option>
+                    <option value="palk_bay">Palk Bay & Mannar (Rameswaram)</option>
+                </select>
+            </div>
+
+            <!-- Stakeholder Persona Selector -->
+            <div class="control-group">
+                <label for="personaSelect">Persona:</label>
+                <select id="personaSelect" class="styled-select persona-select">
+                    <option value="fisherman" selected>🎣 Fisherman (Navigational Advisory)</option>
+                    <option value="authority">🛡️ Coastal Authority (Hazard Alert)</option>
+                    <option value="researcher">🔬 Marine Researcher (Oceanographic)</option>
+                </select>
+            </div>
+
+            <!-- Language Selector -->
+            <div class="control-group">
+                <label for="languageSelect">Language:</label>
+                <select id="languageSelect" class="styled-select">
+                    <option value="en" selected>English</option>
+                    <option value="ta">தமிழ் (Tamil)</option>
+                    <option value="te">తెలుగు (Telugu)</option>
+                    <option value="ml">മലയാളം (Malayalam)</option>
+                    <option value="hi">हिन्दी (Hindi)</option>
+                </select>
+            </div>
+
+            <!-- Action Buttons -->
+            <button id="scenarioBtn" class="btn btn-secondary" title="Simulate Climate & Storm Scenarios">
+                ⚡ What-If Simulator
+            </button>
+            <button id="kgBtn" class="btn btn-secondary" title="View S-GMKG Knowledge Graph">
+                🕸️ S-GMKG Graph
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Application Grid -->
+    <main class="main-layout">
+        <!-- Left: Interactive GIS Map Console -->
+        <section class="map-container-wrapper">
+            <div id="map" class="map-canvas"></div>
+
+            <!-- Map Floating Layer Toggles & Legend -->
+            <div class="map-layer-panel glass-panel">
+                <div class="layer-panel-header">
+                    <h4>📡 Oceanographic Layers</h4>
+                    <span class="sensor-badge">ISRO / INCOIS Feeds</span>
+                </div>
+                <div class="layer-toggles">
+                    <label class="toggle-item">
+                        <input type="checkbox" id="layerThermalFronts" checked>
+                        <span class="color-dot dot-cyan"></span>
+                        <span class="toggle-label">SST Thermal Fronts</span>
+                    </label>
+                    <label class="toggle-item">
+                        <input type="checkbox" id="layerChlorophyll" checked>
+                        <span class="color-dot dot-green"></span>
+                        <span class="toggle-label">Chlorophyll-a Plumes</span>
+                    </label>
+                    <label class="toggle-item">
+                        <input type="checkbox" id="layerPFZ" checked>
+                        <span class="color-dot dot-gold"></span>
+                        <span class="toggle-label">Potential Fishing Zones (PFZ)</span>
+                    </label>
+                    <label class="toggle-item">
+                        <input type="checkbox" id="layerHazards" checked>
+                        <span class="color-dot dot-red"></span>
+                        <span class="toggle-label">Rough Sea / Gale Hazard Zones</span>
+                    </label>
+                    <label class="toggle-item">
+                        <input type="checkbox" id="layerHarbors" checked>
+                        <span class="color-dot dot-blue"></span>
+                        <span class="toggle-label">Harbors & MPAs</span>
+                    </label>
+                </div>
+                <!-- Realtime Environmental Metrics Strip -->
+                <div class="env-metrics-strip">
+                    <div class="metric-chip">
+                        <span class="chip-label">SST Core</span>
+                        <span id="metricSST" class="chip-val">28.4 °C</span>
+                    </div>
+                    <div class="metric-chip">
+                        <span class="chip-label">Wave Hs</span>
+                        <span id="metricWave" class="chip-val">1.6 m (Safe)</span>
+                    </div>
+                    <div class="metric-chip">
+                        <span class="chip-label">Wind</span>
+                        <span id="metricWind" class="chip-val">14 kts SSW</span>
+                    </div>
+                    <div class="metric-chip">
+                        <span class="chip-label">Confidence</span>
+                        <span id="metricConf" class="chip-val highlight-val">94.2%</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right: Multi-Agent Conversational & Reasoning Sidebar -->
+        <aside class="sidebar-wrapper glass-panel">
+            <!-- Sidebar Header -->
+            <div class="sidebar-header">
+                <div class="agent-status-badge">
+                    <span class="status-indicator"></span>
+                    <span>LangGraph Multi-Agent Ensemble Active</span>
+                </div>
+                <button id="clearChatBtn" class="btn-icon" title="Clear Chat">↺</button>
+            </div>
+
+            <!-- Chat Messages Log -->
+            <div id="chatMessages" class="chat-messages-container">
+                <!-- Welcome Card -->
+                <div class="chat-message assistant welcome-card">
+                    <div class="message-sender">
+                        <span class="agent-avatar">🌊</span>
+                        <strong>ORCA Supervisor</strong>
+                        <span class="timestamp">Just now</span>
+                    </div>
+                    <div class="message-content">
+                        <p>Welcome! I am the <strong>ORCA Multi-Agent Oceanographic Advisory System</strong>. I coordinate specialized agents using RAG over ISRO MOSDAC, INCOIS, and GEBCO datasets.</p>
+                        <p>Select your persona, or click any suggestion below to generate evidence-based advisories with real-time map visualizations.</p>
+                        
+                        <div class="prompt-chips">
+                            <button class="chip-btn" data-query="Find high-yield safe tuna fishing zones off Visakhapatnam tomorrow">
+                                🐟 Safe Tuna Zones (Vizag)
+                            </button>
+                            <button class="chip-btn" data-query="What is the coastal sea state and wave hazard status for Chennai port?">
+                                ⚠️ Wave Hazard Alert (Chennai)
+                            </button>
+                            <button class="chip-btn" data-query="Calculate chlorophyll concentration and SST thermal front gradient in Palk Bay">
+                                🔬 Thermal Front Analysis (Palk Bay)
+                            </button>
+                            <button class="chip-btn" data-query="Show safe operational boundaries avoiding Marine Protected Areas">
+                                🛡️ MPA Boundary Check
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live Multi-Agent ReAct Collaboration Trail (Collapsible) -->
+            <div class="reasoning-trail-section">
+                <div class="trail-header" id="toggleTrailBtn">
+                    <span>🧠 Multi-Agent Thought & Planning Trail (ReAct Loop)</span>
+                    <span id="trailToggleIcon">▼</span>
+                </div>
+                <div id="trailContent" class="trail-content open">
+                    <div class="trace-step">
+                        <span class="trace-agent">Supervisor</span>
+                        <span class="trace-desc">Ready to decompose natural language queries into dynamic Task DAGs.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat Input Box -->
+            <div class="chat-input-wrapper">
+                <form id="chatForm" class="chat-form">
+                    <div class="input-row">
+                        <input type="text" id="userInput" placeholder="Ask about fishing zones, wave hazards, or ocean front gradients..." autocomplete="off" required>
+                        <button type="button" id="voiceInputBtn" class="btn-icon voice-btn" title="Speak in Vernacular Language">🎤</button>
+                        <button type="submit" id="sendBtn" class="btn btn-primary">Analyze ➔</button>
+                    </div>
+                </form>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Modal 1: What-If Scenario Simulator -->
+    <div id="scenarioModal" class="modal-overlay hidden">
+        <div class="modal-card glass-panel">
+            <div class="modal-header">
+                <h3>⚡ Oceanographic "What-If" Scenario Simulator</h3>
+                <button class="modal-close-btn" id="closeScenarioModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p>Simulate climate perturbations and extreme storm displacement on marine primary productivity and fishing zones.</p>
+                <div class="form-row">
+                    <label>Scenario Type:</label>
+                    <select id="scenarioTypeSelect" class="styled-select">
+                        <option value="sst_warming">Marine Heatwave / SST Warming Anomaly</option>
+                        <option value="cyclone_shift">Tropical Depression / Cyclone Displacement</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <label>Intensity Perturbation (Delta):</label>
+                    <div class="range-wrapper">
+                        <input type="range" id="deltaRange" min="0.5" max="3.0" step="0.5" value="1.5">
+                        <span id="deltaValueDisplay" class="range-display">+1.5 °C</span>
+                    </div>
+                </div>
+                <div class="modal-actions">
+                    <button id="runSimulationBtn" class="btn btn-primary">Run Simulation Model</button>
+                </div>
+                <div id="simulationResultBox" class="sim-result-box hidden"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Marine S-GMKG Knowledge Graph Viewer -->
+    <div id="kgModal" class="modal-overlay hidden">
+        <div class="modal-card glass-panel kg-modal-card">
+            <div class="modal-header">
+                <h3>🕸️ Marine S-GMKG Knowledge Graph Explorer</h3>
+                <button class="modal-close-btn" id="closeKgModal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p>Interactive representation of the Spatially-explicit Geospatial Modeling Knowledge Graph (GeoGraphRAG) powering ORCA-Agents.</p>
+                <div id="kgGraphContainer" class="kg-graph-canvas"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
