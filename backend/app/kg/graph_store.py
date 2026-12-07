@@ -35,6 +35,8 @@ class MarineSGMKG:
             "Marine_Hazard_Zones": {"type": "Derived_Data", "desc": "Vessel-class wave, cyclone, squall, and geofence exclusions"},
             "Productivity_Anomalies": {"type": "Derived_Data", "desc": "Multi-factor SST/Chl-a/upwelling anomaly diagnostics"},
             "Safe_Nav_Route": {"type": "Derived_Data", "desc": "A* multi-waypoint hazard-avoiding navigation corridor"},
+            "Marine_Knowledge_Base": {"type": "IO_Data", "desc": "Curated corpus: regulations, MPAs, IMBL, sea-state rules, species & ocean science"},
+            "Evidence_Passages": {"type": "Derived_Data", "desc": "Top-k cited passages from hybrid BM25 + TF-IDF vector retrieval"},
             "Advisory_Recommendation": {"type": "Target_Output", "desc": "Evidence-based advisory with route, alerts & citations"},
         }
 
@@ -98,10 +100,17 @@ class MarineSGMKG:
                 "outputs": ["Productivity_Anomalies"],
                 "parameters": {"anomaly_sst_c": 0.8},
             },
+            "KnowledgeRetrieval": {
+                "type": "Functional_Operator",
+                "desc": "Hybrid RAG: BM25 + TF-IDF cosine vectors fused with Reciprocal Rank Fusion",
+                "inputs": ["Marine_Knowledge_Base"],
+                "outputs": ["Evidence_Passages"],
+                "parameters": {"top_k": 4, "rrf_k": 60},
+            },
             "PersonaSafetySynthesis": {
                 "type": "Functional_Operator",
                 "desc": "Applies hard rulebook safety checks & formats role/language-specific advisory",
-                "inputs": ["Safe_Nav_Route", "Tidal_Bar_State", "Productivity_Anomalies", "Marine_Hazard_Zones"],
+                "inputs": ["Safe_Nav_Route", "Tidal_Bar_State", "Productivity_Anomalies", "Marine_Hazard_Zones", "Evidence_Passages"],
                 "outputs": ["Advisory_Recommendation"],
                 "parameters": {"advisory_only": True},
             },
@@ -128,6 +137,7 @@ class MarineSGMKG:
             "productivity_decline": ["Productivity_Anomalies", "Thermal_Fronts", "Chlorophyll_Blooms", "Eddy_Cores"],
             "geofence_check": ["Marine_Hazard_Zones", "Safe_Nav_Route"],
             "general_advisory": ["Advisory_Recommendation"],
+            "knowledge_qa": ["Evidence_Passages", "Marine_Hazard_Zones"],
         }
         seeds = intent_targets.get(intent_category, ["Advisory_Recommendation"])
 
@@ -135,8 +145,11 @@ class MarineSGMKG:
         for s in seeds:
             if s in self.graph:
                 selected_nodes |= nx.ancestors(self.graph, s) | {s}
-        selected_nodes.add("PersonaSafetySynthesis")
-        selected_nodes.add("Advisory_Recommendation")
+        # Evidence retrieval and the persona/safety synthesis run on every query.
+        selected_nodes |= {
+            "Marine_Knowledge_Base", "KnowledgeRetrieval", "Evidence_Passages",
+            "PersonaSafetySynthesis", "Advisory_Recommendation",
+        }
 
         subgraph = self.graph.subgraph(selected_nodes)
         nodes = [

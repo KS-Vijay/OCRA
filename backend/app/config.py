@@ -12,11 +12,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(_BACKEND_ENV, ".env"), env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "ORCA-Agents Marine Intelligence Platform"
-    app_version: str = "2.0.0-p0"
+    app_version: str = "2.1.0"
 
     # LLM (Tiered: Gemini if key present, else deterministic rulebook fallback)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = "gemini-2.5-flash"
+    # Grounded LLM narrative on top of the deterministic advisory (only when a key is configured)
+    llm_grounded_answers: bool = True
+
+    # Persistence (SQLite audit log for queries, feedback & bulletins). Empty = backend/app/data/orca_audit.db
+    database_path: str = ""
 
     # Tier 2: Free registration / local models
     copernicus_username: str = ""

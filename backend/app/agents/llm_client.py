@@ -1,4 +1,6 @@
-from typing import Any, Dict, Optional
+import json
+import re
+from typing import Any, Dict, List, Optional
 from app.config import get_settings
 
 LANGUAGE_NAMES: Dict[str, str] = {
@@ -104,7 +106,11 @@ class LLMHelper:
         if self.settings.gemini_api_key:
             try:
                 from google import genai
-                self._client = genai.Client(api_key=self.settings.gemini_api_key)
+                from google.genai import types as genai_types
+                self._client = genai.Client(
+                    api_key=self.settings.gemini_api_key,
+                    http_options=genai_types.HttpOptions(timeout=20_000),
+                )
             except Exception:
                 self._client = None
 
@@ -317,6 +323,85 @@ class LLMHelper:
                 f"- **জোয়ার-ভাটা:** {tide}"
             )
         return f"[{LANGUAGE_NAMES.get(lang, lang)}] Status: {verdict} | {harbor}: {dist} km {bearing} from {landmark}, Wave {wave}m, Wind {wind} kt. {tide}"
+
+    # ------------------------------------------------------------------
+    # Grounded generation (RAG): the LLM only sees computed facts + retrieved
+    # passages and is instructed never to contradict the safety verdict.
+    # ------------------------------------------------------------------
+    def _generate(self, prompt: str) -> Optional[str]:
+        if self._client is None:
+            return None
+        try:
+            resp = self._client.models.generate_content(model=self.settings.gemini_model, contents=prompt)
+            text = (resp.text or "").strip()
+            return text or None
+        except Exception:
+            return None
+
+    def grounded_answer(
+        self,
+        query: str,
+        persona: str,
+        language: str,
+        facts: Dict[str, Any],
+        passages: List[Dict[str, Any]],
+        knowledge_only: bool = False,
+    ) -> Optional[str]:
+        """LLM narrative grounded strictly in computed facts and cited knowledge passages."""
+        if self._client is None or not self.settings.llm_grounded_answers:
+            return None
+        lang_name = LANGUAGE_NAMES.get(language, "English")
+        kb = "\n".join(f"[K{i + 1}] {p['title']} ({p['source']}): {p['text']}" for i, p in enumerate(passages))
+        audience = {
+            "fisherman": "a small-scale fisherman. Use short, plain sentences, practical directions and no jargon",
+            "authority": "a port / fisheries authority officer. Be precise and operational",
+            "researcher": "a marine scientist. Be technical and mention methods and uncertainty",
+        }.get(persona, "a coastal stakeholder")
+        task = (
+            "Answer the question from the KNOWLEDGE passages. Use the LIVE FACTS only if they are relevant."
+            if knowledge_only
+            else "Summarise what the LIVE FACTS mean for the user's question, adding context from KNOWLEDGE where useful."
+        )
+        prompt = (
+            "You are ORCA-Agents, an advisory-only marine decision-support assistant for Indian coastal waters.\n"
+            f"Audience: {audience}. Write in {lang_name}. At most 110 words. Markdown bold allowed, no headings.\n"
+            f"{task}\n"
+            "RULES: (1) Use ONLY the facts and passages below; if something is not covered say you do not have that data. "
+            "(2) Never change any number, distance, bearing, time or the verdict. "
+            "(3) If verdict is NO-GO you must clearly say to stay in harbor and must not suggest any trip. "
+            "(4) Cite knowledge passages inline as [K1], [K2]. "
+            "(5) End by reminding to check official INCOIS / IMD advisories.\n\n"
+            f"QUESTION: {query}\n\nLIVE FACTS (computed by verified tools):\n"
+            f"{json.dumps(facts, ensure_ascii=False, default=str)}\n\n"
+            f"KNOWLEDGE:\n{kb or '(none retrieved)'}"
+        )
+        return self._generate(prompt)
+
+    @staticmethod
+    def extractive_knowledge_answer(query: str, passages: List[Dict[str, Any]], max_sentences: int = 3) -> str:
+        """Deterministic, citation-preserving answer when no LLM is configured."""
+        if not passages:
+            return (
+                "I could not find this topic in the ORCA marine knowledge base. Try asking about fishing bans, "
+                "IMBL boundaries, MPAs, sea state, cyclones, tides, PFZ methods or fish species."
+            )
+        stop = {
+            "what", "which", "when", "where", "why", "how", "the", "and", "are", "for", "does", "with", "about",
+            "explain", "tell", "define", "describe", "meaning", "rules", "india", "indian", "this", "that",
+        }
+        q_terms = {w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2 and w not in stop}
+        scored = []
+        for pi, p in enumerate(passages[:3]):
+            for si, sent in enumerate(re.split(r"(?<=[.!?])\s+", p["text"])):
+                overlap = len(q_terms & set(re.findall(r"[a-z0-9]+", sent.lower())))
+                # Top passage is always eligible; secondary passages only when strongly on-topic.
+                if pi > 0 and overlap < 3:
+                    continue
+                scored.append((overlap + (1.0 if pi == 0 else 0) - si * 0.05, pi, si, sent))
+        scored.sort(key=lambda x: -x[0])
+        picked = sorted(scored[:max_sentences], key=lambda x: (x[1], x[2]))
+        body = " ".join(f"{s} [K{pi + 1}]" for _, pi, _, s in picked)
+        return f"**From the ORCA marine knowledge base:** {body}"
 
 
 llm_helper = LLMHelper()

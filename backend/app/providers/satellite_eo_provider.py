@@ -34,6 +34,7 @@ class SatelliteEOProvider:
         settings = get_settings()
         self.settings = settings
         self.timeout = min(settings.http_timeout_seconds, 4.5)
+        self._mur_retry_after = 0.0
         self.cache = TTLCache(ttl_seconds=max(settings.provider_cache_ttl_seconds, 3600))
 
     @staticmethod
@@ -203,6 +204,18 @@ class SatelliteEOProvider:
                 "provenance": mosdac_res["provenance"],
             }
 
+        fallback_prov = ProviderProvenance(
+            agency="NASA JPL MUR SST (unreachable) → Open-Meteo SST model",
+            dataset="jplMURSST41 requested; model SST grid used instead",
+            access_tier="Tier 1 fallback",
+            acquired_at=utc_now_iso(),
+            is_live=False,
+            is_stale=True,
+            note="ERDDAP did not respond; retried after a cool-down.",
+        )
+        if time.time() < self._mur_retry_after:
+            return {"sst_grid": base_sst_grid, "provenance": fallback_prov}
+
         try:
             min_lon, max_lon = min(lons), max(lons)
             min_lat, max_lat = min(lats), max(lats)
@@ -233,12 +246,11 @@ class SatelliteEOProvider:
                 self.cache.set(cache_key, {"sst_grid": grid, "provenance": prov})
                 return {"sst_grid": grid + sst_anomaly, "provenance": prov}
         except Exception:
-            pass
+            # Negative-cache the outage so each request does not wait on the same timeout again.
+            self._mur_retry_after = time.time() + 600
 
-        return {
-            "sst_grid": base_sst_grid,
-            "provenance": None,
-        }
+        # base_sst_grid already carries the scenario anomaly from the Open-Meteo provider.
+        return {"sst_grid": base_sst_grid, "provenance": fallback_prov}
 
     def fetch_ssha_geostrophic(
         self,

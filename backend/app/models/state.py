@@ -63,5 +63,8 @@ class QueryResponse(BaseModel):
     forecast_series: Optional[Dict[str, Any]] = None
     provenance: List[Dict[str, Any]] = Field(default_factory=list)
     official_disclaimer: str
+    citations: List[Dict[str, Any]] = Field(default_factory=list)
+    llm_summary: Optional[str] = None
+    llm_used: bool = False
     confidence_score: float
     execution_time_ms: float

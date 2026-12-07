@@ -1,9 +1,16 @@
-const CACHE_NAME = "orca-agents-v4";
+const CACHE_NAME = "orca-agents-v5";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/css/styles.css",
   "/js/i18n.js",
+  "/js/core.js",
+  "/js/board.js",
+  "/js/console.js",
+  "/js/bulletins.js",
+  "/js/lab.js",
+  "/js/knowledge.js",
+  "/js/evaluation.js",
   "/js/app.js",
   "/manifest.json",
   "/assets/india_coastline.geojson",
@@ -32,7 +39,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
   // Cache-first for map tiles so previously viewed coastal tiles work offline
-  if (url.hostname.includes("arcgisonline.com") || url.hostname.includes("basemaps.cartocdn.com")) {
+  if (url.hostname.includes("arcgisonline.com")) {
     event.respondWith(
       caches.match(event.request).then((cached) =>
         cached || fetch(event.request).then((res) => {

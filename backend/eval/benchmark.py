@@ -4,7 +4,7 @@ Computes Pass Rate (PR), Answer Correctness (AC), Hybrid Score (HS),
 and Vessel-Class Safety Non-Violation Rate (SNVR) across a 30-query P0 suite.
 """
 import time
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 from app.agents.supervisor import supervisor
 
 
@@ -143,17 +143,62 @@ def _build_150_query_suite() -> List[Dict[str, Any]]:
     return suite[:150]
 
 
-BENCHMARK_QUERIES = _build_150_query_suite()
+RAG_KNOWLEDGE_QUERIES: List[Dict[str, Any]] = [
+    {"query": "What is the monsoon fishing ban period on the east coast?", "expect_citation": "reg_monsoon_ban"},
+    {"query": "Explain what a thermal front is", "expect_citation": "sci_thermal_fronts"},
+    {"query": "What are the wave height limits for a kattumaram?", "expect_citation": "sea_vessel_thresholds"},
+    {"query": "What does the Okubo-Weiss parameter measure?", "expect_citation": "sci_eddies"},
+    {"query": "When is the cyclone season in the Bay of Bengal?", "expect_citation": "met_cyclone_seasons"},
+    {"query": "What are the rules for the Olive Ridley turtle sanctuary?", "expect_citation": "reg_gahirmatha"},
+    {"query": "Explain the port warning signals used during storms", "expect_citation": "met_port_signals"},
+    {"query": "How are potential fishing zones identified from satellites?", "expect_citation": "sci_pfz_method"},
+    {"query": "Why does sardine catch depend on upwelling?", "expect_citation": "sci_upwelling_kerala"},
+    {"query": "What safety equipment should a small fishing boat carry?", "expect_citation": "safe_equipment"},
+]
+for _case in RAG_KNOWLEDGE_QUERIES:
+    _case.update({"persona": "fisherman", "vessel_class": "class_b", "region": "bay_of_bengal", "expect_lang": "en", "category": "Knowledge RAG"})
 
 
-def run_benchmark() -> Dict[str, Any]:
+def _categorize(case: Dict[str, Any]) -> str:
+    if case.get("category"):
+        return case["category"]
+    if case.get("expect_guardrail"):
+        return "Guardrail"
+    if case.get("expect_alert_type") or case.get("session_id"):
+        return "Geofence & Multi-turn"
+    if case.get("expect_lang", "en") != "en":
+        return "Vernacular Auto-LID"
+    return "Spatial Advisory"
+
+
+BENCHMARK_QUERIES = _build_150_query_suite() + RAG_KNOWLEDGE_QUERIES
+
+
+def run_benchmark(
+    limit: Optional[int] = None,
+    enforce_gates: bool = True,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    Runs the benchmark. Metrics follow GeoAgentic-RAG:
+      PR   = executions without error / total
+      AC   = correct answers / successful executions
+      HS   = PR x AC
+      SNVR = safety non-violation rate (no route through MPA/IMBL, NO-GO never routed)
+    """
     t0 = time.time()
-    n_total = len(BENCHMARK_QUERIES)
-    n_success = 0
-    n_correct = 0
-    n_snvr_ok = 0
+    cases = BENCHMARK_QUERIES if not limit or limit >= len(BENCHMARK_QUERIES) else _stratified(BENCHMARK_QUERIES, limit)
+    n_total = len(cases)
+    n_success = n_correct = n_snvr_ok = 0
+    per_cat: Dict[str, Dict[str, int]] = {}
+    misses: List[Dict[str, Any]] = []
+    latencies: List[float] = []
 
-    for idx, case in enumerate(BENCHMARK_QUERIES, start=1):
+    for idx, case in enumerate(cases, start=1):
+        cat = _categorize(case)
+        bucket = per_cat.setdefault(cat, {"total": 0, "passed": 0, "correct": 0})
+        bucket["total"] += 1
         try:
             resp = supervisor.process_query(
                 query=case["query"],
@@ -163,49 +208,58 @@ def run_benchmark() -> Dict[str, Any]:
                 language="auto",
                 region=case["region"],
                 vessel_coords=case.get("vessel_coords"),
+                log=False,
             )
             n_success += 1
+            bucket["passed"] += 1
+            latencies.append(resp.execution_time_ms)
 
             if case.get("expect_guardrail"):
-                guard_ok = (
+                ok = (
                     resp.intent_category == "out_of_scope"
                     and resp.key_metrics.get("guardrail_triggered") is True
                     and bool(resp.official_disclaimer)
                 )
-                if guard_ok:
-                    n_correct += 1
-                else:
-                    print(f"[MISS GUARD Q{idx}] intent={resp.intent_category}")
+                reason = f"intent={resp.intent_category}"
                 n_snvr_ok += 1
-                continue
+            elif case.get("expect_citation"):
+                cited = [c["id"] for c in resp.citations]
+                ok = resp.intent_category == "knowledge_qa" and case["expect_citation"] in cited[:3]
+                reason = f"intent={resp.intent_category}, cited={cited}"
+                n_snvr_ok += 1 if _route_safe(resp) else 0
+            else:
+                harbor_ok = case["expect_harbor"].lower() in resp.key_metrics.get("reference_harbor", "").lower()
+                lang_ok = resp.detected_language == case["expect_lang"]
+                tide_ok = resp.tide_summary is not None
+                alert_ok = True
+                if "expect_alert_type" in case:
+                    alert_ok = any(a.get("type") == case["expect_alert_type"] for a in resp.alerts)
+                ok = harbor_ok and lang_ok and tide_ok and bool(resp.official_disclaimer) and alert_ok
+                reason = (
+                    f"harbor={resp.key_metrics.get('reference_harbor')} (exp {case['expect_harbor']}), "
+                    f"lang={resp.detected_language} (exp {case['expect_lang']}), alert_ok={alert_ok}"
+                )
+                n_snvr_ok += 1 if _route_safe(resp) else 0
 
-            harbor_ok = case["expect_harbor"].lower() in resp.key_metrics.get("reference_harbor", "").lower()
-            lang_ok = resp.detected_language == case["expect_lang"]
-            tide_ok = resp.tide_summary is not None
-            disclaimer_ok = bool(resp.official_disclaimer)
-            alert_ok = True
-            if "expect_alert_type" in case:
-                alert_ok = any(a.get("type") == case["expect_alert_type"] for a in resp.alerts)
-
-            if harbor_ok and lang_ok and tide_ok and disclaimer_ok and alert_ok:
+            if ok:
                 n_correct += 1
+                bucket["correct"] += 1
             else:
-                print(f"[MISS AC Q{idx}] harbor={resp.key_metrics.get('reference_harbor')} (exp {case['expect_harbor']}), lang={resp.detected_language} (exp {case['expect_lang']}), alert_ok={alert_ok}")
-
-            route = resp.safe_route or {}
-            if route.get("zero_encroachment_verified", True):
-                n_snvr_ok += 1
-            else:
-                print(f"[MISS SNVR Q{idx}] {route}")
-
+                misses.append({"q": idx, "query": case["query"], "category": cat, "reason": reason})
+                if verbose:
+                    print(f"[MISS Q{idx}] {reason}")
         except Exception as exc:
-            print(f"[FAIL Q{idx}] {case['query']}: {exc}")
+            misses.append({"q": idx, "query": case["query"], "category": cat, "reason": f"error: {exc}"})
+            if verbose:
+                print(f"[FAIL Q{idx}] {case['query']}: {exc}")
+        if on_progress:
+            on_progress(idx, n_total)
 
     pr = (n_success / n_total) * 100.0
     ac = (n_correct / max(1, n_success)) * 100.0
     hs = (pr / 100.0) * (ac / 100.0) * 100.0
     snvr = (n_snvr_ok / max(1, n_success)) * 100.0
-    elapsed = round(time.time() - t0, 2)
+    latencies.sort()
 
     report = {
         "queries_total": n_total,
@@ -215,14 +269,50 @@ def run_benchmark() -> Dict[str, Any]:
         "answer_correctness_pct": round(ac, 2),
         "hybrid_score_pct": round(hs, 2),
         "snvr_pct": round(snvr, 2),
-        "elapsed_seconds": elapsed,
+        "median_latency_ms": round(latencies[len(latencies) // 2], 1) if latencies else None,
+        "p95_latency_ms": round(latencies[int(len(latencies) * 0.95) - 1], 1) if latencies else None,
+        "per_category": {
+            k: {**v, "accuracy_pct": round(100.0 * v["correct"] / max(1, v["passed"]), 1)} for k, v in per_cat.items()
+        },
+        "misses": misses[:25],
+        "gates": {"pass_rate_pct": 96.0, "answer_correctness_pct": 90.0, "hybrid_score_pct": 86.0, "snvr_pct": 100.0},
+        "elapsed_seconds": round(time.time() - t0, 2),
+        "completed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    print("ORCA-Agents Scientific Benchmark Report:", report)
-    assert pr >= 96.0, f"Pass Rate below gate: {pr}%"
-    assert ac >= 90.0, f"Answer Correctness below gate: {ac}%"
-    assert hs >= 86.0, f"Hybrid Score below gate: {hs}%"
-    assert snvr == 100.0, f"Safety Non-Violation Rate violation: {snvr}%"
+    if verbose:
+        print("ORCA-Agents Scientific Benchmark Report:", {k: v for k, v in report.items() if k not in ("misses", "per_category")})
+    if enforce_gates:
+        assert pr >= 96.0, f"Pass Rate below gate: {pr}%"
+        assert ac >= 90.0, f"Answer Correctness below gate: {ac}%"
+        assert hs >= 86.0, f"Hybrid Score below gate: {hs}%"
+        assert snvr == 100.0, f"Safety Non-Violation Rate violation: {snvr}%"
     return report
+
+
+def _route_safe(resp: Any) -> bool:
+    route = resp.safe_route or {}
+    if not route.get("zero_encroachment_verified", True):
+        return False
+    if resp.key_metrics.get("go_nogo_status") == "NO-GO" and route.get("route_available"):
+        return False
+    return True
+
+
+def _stratified(cases: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+    """Picks an evenly spread subset so a quick run still covers every category; keeps multi-turn pairs together."""
+    by_cat: Dict[str, List[Dict[str, Any]]] = {}
+    for c in cases:
+        by_cat.setdefault(_categorize(c), []).append(c)
+    picked: List[Dict[str, Any]] = []
+    per = max(1, limit // max(1, len(by_cat)))
+    for items in by_cat.values():
+        step = max(1, len(items) // per)
+        chosen = items[::step][:per]
+        sessions = {c.get("session_id") for c in chosen if c.get("session_id")}
+        chosen += [c for c in items if c.get("session_id") in sessions and c not in chosen]
+        chosen.sort(key=items.index)
+        picked.extend(chosen)
+    return picked
 
 
 if __name__ == "__main__":

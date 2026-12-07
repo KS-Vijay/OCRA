@@ -39,3 +39,6 @@ PROJECT_BLUEPRINT.md
 # OS / Editor
 .DS_Store
 Thumbs.db
+
+# Local audit database
+backend/app/data/*.db

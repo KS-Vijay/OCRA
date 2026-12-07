@@ -12,15 +12,16 @@ ORCA-Agents combines a **LangGraph** multi-agent pipeline, a **Marine Spatial-Ge
 
 ```mermaid
 flowchart LR
-    U["PWA Console (Leaflet + i18n + GPS)"] -->|POST /api/query| API["FastAPI Backend"]
+    U["PWA Console (Leaflet + i18n + GPS)"] -->|POST /api/query · SSE /api/query/stream| API["FastAPI Backend"]
     API --> SUP["Supervisor Agent (LangGraph + Guardrail)"]
-    SUP -->|Intent & Subgraph Plan| KG["Marine S-GMKG (31 Nodes, NetworkX)"]
+    SUP -->|Intent & Subgraph Plan| KG["Marine S-GMKG (34 Nodes, NetworkX)"]
     SUP --> DRA["Data Retrieval Agent"]
     DRA --> P1["Tier 1: Open-Meteo, NASA MUR SST, NOAA Chl-a, GDACS"]
     DRA --> P2["Tier 2: Copernicus Marine, pyTMD (FES2022 / GOT4.10c)"]
     DRA --> P3["Tier 3: ISRO MOSDAC INSAT-3DR SST (+ IMD/INCOIS hooks)"]
     DRA --> SAA["Spatial Analysis Agent (Verified ESPs)"]
-    SAA --> PAA["Persona Advisory Agent (EN + 9 Indic Languages)"]
+    SAA --> RAG["Knowledge Retrieval (BM25 + TF-IDF, RRF)"]
+    RAG --> PAA["Persona Advisory Agent (EN + 9 Indic Languages)"]
     PAA --> OUT["Safety-Clamped Advisory + GeoJSON + A* Route"]
     OUT --> U
 ```
@@ -28,7 +29,7 @@ flowchart LR
 ### Multi-Agent & Knowledge Graph Pipeline
 1. **Supervisor (`backend/app/agents/supervisor.py`)**
    - Screens incoming queries with a marine-domain input guardrail and classifies demand type (`explicit`, `semi-explicit`, `implicit`) and intent.
-   - Queries **Marine S-GMKG** (`backend/app/kg/graph_store.py`, 31 nodes: `13` IO data entities, `8` derived products, `1` target output, `9` functional operators) to generate a topological execution plan, with `MemorySaver` multi-turn session state and automatic `replan_recover` fallback.
+   - Queries **Marine S-GMKG** (`backend/app/kg/graph_store.py`, 34 nodes / 39 edges, including the `Marine_Knowledge_Base`, `Evidence_Passages` and `KnowledgeRetrieval` operator) to generate a topological execution plan, with `MemorySaver` multi-turn session state and automatic `replan_recover` fallback.
 2. **Data Retrieval Agent (`backend/app/agents/data_retrieval_agent.py`)**
    - Pulls harmonized `4×4` offshore grids and 72-hour hourly forecast series around the resolved Indian fishing harbor with TTL caching and provenance tracking:
      - **Tier 1 (Zero-key live):** Open-Meteo Marine & Weather, NOAA CoastWatch ERDDAP NASA JPL MUR v4.1 SST (`jplMURSST41`), NOAA PolarWatch ERDDAP Daily Chlorophyll-a (`nesdisVHNSQchlaDaily`), GDACS Tropical Cyclone API.
@@ -45,6 +46,14 @@ flowchart LR
      - `diagnose_productivity_decline` (`productivity_diagnostics.py`): SST/Chl-a anomaly attribution against monthly climatology baselines.
 4. **Persona Advisory Agent (`backend/app/agents/persona_advisory_agent.py`)**
    - Formats responses for **Fisherman**, **Port Authority**, or **Marine Researcher** personas, clamps departure routes when the verdict is `NO-GO`, and localizes advisories into **10 languages** (`en`, `ta`, `te`, `ml`, `hi`, `gu`, `mr`, `kn`, `or`, `bn`) via Gemini (`llm_client.py`) or deterministic dynamic-fact templates when offline/unconfigured.
+5. **Knowledge Retrieval / RAG (`backend/app/rag/`)**
+   - 32 cited marine passages (fishing-ban rules, IMBL, MPAs, WMO sea states, IMD cyclone categories, port signals, PFZ method, species, safety kit, DAT/NavIC, data sources).
+   - Hybrid BM25 + TF-IDF cosine retrieval fused with Reciprocal Rank Fusion; works fully offline.
+   - Conceptual questions ("what is a thermal front?") take a dedicated `knowledge_qa` intent. With Gemini configured, answers are grounded in live facts plus passages with `[K#]` citations; without it, an extractive answer is built from the passages.
+   - A hard safety rail prefixes every `NO-GO` output (including the LLM narrative), so the model can never talk a user into sailing.
+6. **Platform services (`backend/app/store.py`, `backend/app/main.py`)**
+   - SQLite audit log of every query, user feedback (👍/👎), and a human-in-the-loop **bulletin workflow** (`DRAFT → APPROVED / REJECTED`) for port officers.
+   - Server-Sent Events stream of agent steps, a 7-sector national overview, and an in-app benchmark runner.
 
 ---
 
@@ -62,9 +71,13 @@ flowchart LR
   - `class_a`: Traditional Canoe / Kattumaram
   - `class_b`: Motorized FRP (9.9–25 HP OBM)
   - `class_c`: Mechanized Trawler (>100 HP)
-- **Frontend PWA Features (`frontend/`):**
-  - Interactive Leaflet dark-marine map with toggleable oceanographic layers (`thermal_front`, `eddy_core`, `chlorophyll_plume`, `pfz_zone`, `hazard_zone`, `harbor`, `mpa`, `imbl`, `safe_route`)
-  - Dual Fisherman workspace (**Harbor Planning** and **On-Water At-Sea Mode**), 72-hour wave/tide/wind charts, What-If climate/storm scenario simulator, live ReAct agent trace inspector, S-GMKG graph viewer, GeoJSON export, GPS geofence proximity alerts, voice playback, and Service Worker caching (`sw.js`).
+- **Frontend PWA (`frontend/`)**: an "official bulletin × instrument panel" design, inspired by the GoI UX4G/GIGW guidelines (utility bar with text size, high contrast and language) and by ocean-data viewers such as INCOIS and Copernicus MyOcean. Six views:
+  - **Board** (`#/board`): national 7-sector overview with verdict ledger and map.
+  - **Console** (`#/console`): persona chat with live agent-pipeline stepper (SSE), Esri Ocean map with PFZ/front/plume/hazard/MPA/IMBL/route layers, a 0–72 h timeline slider, cited advisory cards, a reasoning trail, voice in/out, an offline GPS geofence "cockpit", GeoJSON export and an offline bundle.
+  - **Bulletins** (`#/bulletins`): draft → review → approve/reject → print official advisories.
+  - **Scenario Lab** (`#/lab`): What-If simulation with a baseline vs scenario comparison and charts.
+  - **Knowledge** (`#/knowledge`): layered S-GMKG DAG with per-intent subgraph highlighting, plus knowledge-base search.
+  - **Evaluation** (`#/evaluation`): run the benchmark from the browser; gauges, per-category accuracy, misses and usage stats.
 
 ---
 
@@ -79,13 +92,17 @@ OCRA/
 │   │   ├── kg/              # Marine S-GMKG (NetworkX ontology & GeoGraphRAG 3-stage retrieval)
 │   │   ├── models/          # Pydantic request/response & LangGraph state schemas
 │   │   ├── providers/       # Open-Meteo, Satellite EO (MOSDAC/MUR/DUACS), Chlorophyll, Cyclone, Tide, Ground Truth
+│   │   ├── rag/             # Cited marine knowledge corpus + hybrid BM25/TF-IDF retriever
 │   │   ├── tools/           # SST fronts, Chl plumes, Eddies, PFZ scorer, Hazard buffers, A* router, Diagnostics
 │   │   ├── config.py        # Settings & coastal sector bounds
-│   │   └── main.py          # FastAPI routes & static frontend serving
+│   │   ├── store.py         # SQLite audit log, feedback & bulletin workflow
+│   │   └── main.py          # FastAPI routes, SSE stream & static frontend serving
 │   ├── eval/
-│   │   └── benchmark.py     # Multi-category scientific benchmark (PR, AC, HS, SNVR)
+│   │   └── benchmark.py     # 160-question benchmark (PR, AC, HS, SNVR, per-category)
 │   ├── tests/
+│   │   ├── conftest.py      # Isolated temp database for tests
 │   │   ├── test_api_and_agents.py
+│   │   ├── test_platform_features.py
 │   │   └── test_tools.py
 │   ├── .env.example
 │   ├── pyproject.toml
@@ -95,7 +112,9 @@ OCRA/
     ├── assets/              # PWA icons & India coastline GeoJSON
     ├── css/styles.css
     ├── js/
-    │   ├── app.js
+    │   ├── core.js          # API/SSE client, state, map & markdown helpers
+    │   ├── app.js           # Router, clock, accessibility controls
+    │   ├── board.js, console.js, bulletins.js, lab.js, knowledge.js, evaluation.js
     │   └── i18n.js
     ├── index.html
     ├── manifest.json
@@ -137,7 +156,9 @@ Copy-Item backend\.env.example backend\.env
 Key settings supported by `backend/app/config.py`:
 - **Optional LLM translation & Romanized LID:**
   - `GEMINI_API_KEY` *(if omitted, offline deterministic templates and Unicode script detection run automatically)*
-  - `GEMINI_MODEL` *(recommended for newer keys: `gemini-3.5-flash-lite` or `gemini-3.5-flash`)*
+  - `GEMINI_MODEL` *(default `gemini-2.5-flash`; get a free key at https://aistudio.google.com/apikey)*
+  - `LLM_GROUNDED_ANSWERS` *(default `true`: Gemini writes a cited narrative from the verified facts)*
+- **Storage:** `DATABASE_PATH` *(optional; defaults to `backend/app/data/orca_audit.db`)*
 - **Optional Tier 2 / Tier 3 Ocean & Satellite Feeds:**
   - `COPERNICUS_USERNAME`, `COPERNICUS_PASSWORD` (Copernicus Marine Chlorophyll-a & DUACS Altimetry)
   - `MOSDAC_USERNAME`, `MOSDAC_PASSWORD` (ISRO/SAC MOSDAC `INSAT-3DR` SST)
@@ -161,13 +182,21 @@ FastAPI serves both the API and the frontend PWA from a single server:
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `GET` | `/api/health` | Service status, `llm_enabled` flag, and S-GMKG node/edge counts |
-| `POST` | `/api/query` | Full multi-agent reasoning, GeoJSON layers, A\* safe route, tides, alerts, and advisory |
-| `GET` | `/api/layers` | Default map GeoJSON layers, metrics, 72h forecast series, and provenance for a sector/vessel |
+| `GET` | `/api/health` | Service status, LLM model, KB size, tier flags, and S-GMKG node/edge counts |
+| `GET` | `/api/regions` | Coastal sectors and harbors |
+| `POST` | `/api/query` | Full multi-agent reasoning, GeoJSON layers, A\* safe route, tides, alerts, citations, and advisory |
+| `POST` | `/api/query/stream` | Same as above, streamed as Server-Sent Events (`start`, `trace`, `result`, `error`) |
+| `GET` | `/api/layers` | Map GeoJSON layers, metrics, 72h forecast series and provenance (`hour_offset` 0–72) |
 | `GET` | `/api/alerts` | Proactive hazard, cyclone/lightning, tide, and optional GPS (`lon`, `lat`) geofence check |
-| `GET` | `/api/kg/graph` | Serialized Marine S-GMKG nodes and edges |
+| `GET` | `/api/overview` | National 7-sector verdict board (cached 10 min) |
+| `GET` | `/api/kg/graph`, `/api/kg/subgraph?intent=` | Marine S-GMKG and the per-intent execution subgraph |
+| `GET` | `/api/kb`, `/api/kb/search?q=` | Knowledge-base categories and hybrid search |
 | `GET` | `/api/ports` | Supported harbors, MPAs, IMBL buffers, and operational exclusion zones |
-| `POST` | `/api/simulate` | What-If scenario perturbation (`sst_warming`, `cyclone_shift`, `monsoon_surge`) |
+| `POST` | `/api/simulate` | What-If scenario perturbation (`sst_warming`, `cyclone_shift`, `monsoon_surge`), baseline vs scenario |
+| `POST` | `/api/bulletins/draft` · `GET /api/bulletins` · `POST /api/bulletins/{id}/decision` | Human-in-the-loop bulletin workflow |
+| `POST` | `/api/feedback` | Rate an advisory (`-1` / `1`) |
+| `GET` | `/api/stats` | Usage, latency, feedback and bulletin statistics |
+| `POST` | `/api/eval/run` · `GET /api/eval/status` | Run the benchmark in the background and poll its report |
 
 ---
 

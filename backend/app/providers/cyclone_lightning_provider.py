@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 import httpx
 import numpy as np
@@ -139,6 +140,24 @@ class CycloneLightningProvider:
             "provenance": provenance,
         }
 
+    @staticmethod
+    def _is_active_event(props: Dict[str, Any], max_age_hours: float = 36.0) -> bool:
+        is_current = props.get("iscurrent")
+        if isinstance(is_current, str):
+            is_current = is_current.strip().lower() == "true"
+        if is_current is True:
+            return True
+        todate = props.get("todate")
+        if not todate:
+            return False
+        try:
+            end = datetime.fromisoformat(str(todate).replace("Z", "+00:00"))
+            if end.tzinfo is None:
+                end = end.replace(tzinfo=timezone.utc)
+            return (datetime.now(timezone.utc) - end).total_seconds() <= max_age_hours * 3600
+        except ValueError:
+            return False
+
     def _fetch_indian_ocean_cyclones(self, harbor_coords: List[float]) -> Dict[str, Any]:
         cached, _ = self.cache.get("gdacs_tc", allow_stale=False)
         if cached is None:
@@ -157,6 +176,9 @@ class CycloneLightningProvider:
             coords = geom.get("coordinates")
             props = feat.get("properties") or {}
             if not coords or len(coords) < 2:
+                continue
+            if not self._is_active_event(props):
+                # GDACS search returns the whole season; only current systems are hazards.
                 continue
             lon, lat = float(coords[0]), float(coords[1])
             # Filter to North Indian Ocean / Bay of Bengal / Arabian Sea basin

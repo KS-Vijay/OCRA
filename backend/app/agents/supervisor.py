@@ -1,5 +1,6 @@
+import re
 import time
-from typing import Any, Dict, List, Optional, TypedDict
+from typing import Any, Callable, Dict, List, Optional, TypedDict
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
@@ -10,6 +11,8 @@ from app.agents.spatial_analysis_agent import SpatialAnalysisAgent
 from app.kg.graph_store import marine_kg
 from app.models.state import AgentThought, QueryResponse
 from app.providers.static_ground_truth import resolve_harbor
+from app.rag import knowledge_retriever
+from app.store import audit_store
 
 
 MARINE_ALLOW_TERMS = {
@@ -34,6 +37,7 @@ class GraphState(TypedDict, total=False):
     run_id: str
     session_id: str
     user_query: str
+    raw_query: str
     persona: str
     vessel_class: str
     requested_language: str
@@ -79,6 +83,7 @@ class SupervisorAgent:
         builder.add_node("retrieve", self._retrieve_node)
         builder.add_node("replan_recover", self._replan_recover_node)
         builder.add_node("analyze", self._analyze_node)
+        builder.add_node("ground", self._ground_node)
         builder.add_node("advise", self._advise_node)
         builder.add_node("verify_safety", self._verify_safety_node)
 
@@ -98,8 +103,9 @@ class SupervisorAgent:
         builder.add_conditional_edges(
             "analyze",
             self._route_after_analyze,
-            {"replan_recover": "replan_recover", "advise": "advise"},
+            {"replan_recover": "replan_recover", "advise": "ground"},
         )
+        builder.add_edge("ground", "advise")
         builder.add_edge("advise", "verify_safety")
         builder.add_edge("verify_safety", END)
         return builder.compile(checkpointer=self.checkpointer)
@@ -116,6 +122,44 @@ class SupervisorAgent:
         bbox: Optional[List[float]] = None,
         vessel_coords: Optional[List[float]] = None,
         sst_anomaly: float = 0.0,
+        on_event: Optional[Callable[[Dict[str, Any]], None]] = None,
+        log: bool = True,
+    ) -> QueryResponse:
+        response = self._process_query(
+            query, session_id, persona, vessel_class, language, region, hour_offset, bbox, vessel_coords, sst_anomaly, on_event
+        )
+        if log:
+            try:
+                audit_store.log_query(
+                    session_id=response.session_id,
+                    query=query[:500],
+                    persona=persona,
+                    region=region,
+                    harbor=response.key_metrics.get("reference_harbor"),
+                    vessel_class=response.vessel_class,
+                    language=response.detected_language,
+                    intent=response.intent_category,
+                    verdict=response.key_metrics.get("go_nogo_status"),
+                    latency_ms=response.execution_time_ms,
+                    llm_used=int(bool(response.llm_used)),
+                )
+            except Exception:
+                pass
+        return response
+
+    def _process_query(
+        self,
+        query: str,
+        session_id: Optional[str],
+        persona: str,
+        vessel_class: Optional[str],
+        language: str,
+        region: str,
+        hour_offset: Optional[int],
+        bbox: Optional[List[float]],
+        vessel_coords: Optional[List[float]],
+        sst_anomaly: float,
+        on_event: Optional[Callable[[Dict[str, Any]], None]],
     ) -> QueryResponse:
         start_time = time.time()
         sid = session_id or f"orca_sess_{int(time.time() * 1000)}"
@@ -143,6 +187,7 @@ class SupervisorAgent:
             "run_id": run_id,
             "session_id": sid,
             "user_query": query_for_harbor,
+            "raw_query": query,
             "persona": persona,
             "vessel_class": resolved_vessel,
             "requested_language": language,
@@ -160,7 +205,18 @@ class SupervisorAgent:
         }
 
         try:
-            state = self.graph.invoke(initial_state, config={"configurable": {"thread_id": sid}})
+            # Stream state snapshots so callers (SSE endpoint) can observe each agent step live.
+            state: Dict[str, Any] = dict(initial_state)
+            emitted = 0
+            for snapshot in self.graph.stream(
+                initial_state, config={"configurable": {"thread_id": sid}}, stream_mode="values"
+            ):
+                state = snapshot
+                trace_now = snapshot.get("agent_trace", [])
+                if on_event is not None:
+                    for step in trace_now[emitted:]:
+                        on_event({"type": "trace", "step": step})
+                emitted = len(trace_now)
             artifacts = self._run_artifacts.pop(run_id, {})
         except Exception:
             self._run_artifacts.pop(run_id, None)
@@ -259,12 +315,15 @@ class SupervisorAgent:
             forecast_series=retrieved["telemetry"]["forecast_series"],
             provenance=retrieved["provenance"],
             official_disclaimer=advisory["official_disclaimer"],
+            citations=artifacts.get("citations", []),
+            llm_summary=advisory.get("llm_summary"),
+            llm_used=bool(advisory.get("llm_used")),
             confidence_score=0.942 if retrieved["provenance"][0]["is_live"] else 0.82,
             execution_time_ms=round(elapsed_ms, 1),
         )
 
     def _plan_node(self, state: GraphState) -> Dict[str, Any]:
-        query = state["user_query"]
+        query = state.get("raw_query") or state["user_query"]
         detected_lang = llm_helper.detect_language(query, state.get("requested_language", "auto"))
         if self._is_non_marine_query(query, detected_lang):
             trace = list(state.get("agent_trace", []))
@@ -394,7 +453,10 @@ class SupervisorAgent:
             )
             self._run_artifacts[state["run_id"]]["spatial_results"] = spatial
 
-            executed_set = set(spatial.get("executed_operators", []))
+            # Tide analysis runs inside DataRetrievalAgent; RAG + synthesis run in later graph nodes.
+            executed_set = set(spatial.get("executed_operators", [])) | {
+                "TidalBarAnalysis", "KnowledgeRetrieval", "PersonaSafetySynthesis",
+            }
             updated_dag = [
                 {
                     "step": item["step"],
@@ -441,26 +503,118 @@ class SupervisorAgent:
             raise RuntimeError(f"Spatial analysis failed after retry: {state['analyze_error']}")
         return "advise"
 
+    def _ground_node(self, state: GraphState) -> Dict[str, Any]:
+        """Knowledge Retrieval Agent: hybrid BM25 + TF-IDF vector RAG over the marine knowledge base."""
+        artifacts = self._run_artifacts[state["run_id"]]
+        intent = state.get("intent_category", "general_advisory")
+        hint = {
+            "pfz_search": "potential fishing zone thermal front chlorophyll species",
+            "safety_weather_tide": "sea state vessel wave threshold tide lightning cyclone",
+            "route_optimization": "imbl mpa protected area route boundary",
+            "geofence_check": "imbl boundary protected area sanctuary ban",
+            "productivity_decline": "productivity decline sardine upwelling heatwave chlorophyll",
+        }.get(intent, "")
+        raw = state.get("raw_query") or state["user_query"]
+        query = raw if intent == "knowledge_qa" else f"{raw} {hint}"
+        passages = knowledge_retriever.search(query, k=4 if intent == "knowledge_qa" else 3)
+        artifacts["passages"] = passages
+        artifacts["citations"] = [
+            {"ref": f"K{i + 1}", "id": p["id"], "title": p["title"], "source": p["source"], "category": p["category"], "text": p["text"], "score": p["score"]}
+            for i, p in enumerate(passages)
+        ]
+        trace = list(state.get("agent_trace", []))
+        trace.append({
+            "agent": "KnowledgeRetrievalAgent",
+            "thought": f"Hybrid RAG (BM25 + TF-IDF cosine, RRF fusion) retrieved {len(passages)} evidence passage(s) for intent '{intent}'.",
+            "action": "Retrieve Cited Evidence (Marine Knowledge Base)",
+            "observation": {"passages": [p["id"] for p in passages]},
+            "timestamp": time.strftime("%H:%M:%S"),
+        })
+        return {"agent_trace": trace}
+
     def _advise_node(self, state: GraphState) -> Dict[str, Any]:
         artifacts = self._run_artifacts[state["run_id"]]
+        intent = state.get("intent_category", "general_advisory")
+        persona = state.get("persona", "fisherman")
+        language = state.get("detected_language", "en")
         advisory = self.persona_advisory_agent.synthesize(
-            query=state["user_query"],
-            intent_category=state["intent_category"],
+            query=state.get("raw_query") or state["user_query"],
+            intent_category=intent,
             retrieved_data=artifacts["retrieved_data"],
             spatial_results=artifacts["spatial_results"],
-            persona=state.get("persona", "fisherman"),
-            language=state.get("detected_language", "en"),
+            persona=persona,
+            language=language,
         )
+        passages = artifacts.get("passages", [])
+        facts = self._llm_facts(artifacts)
+
+        llm_text = llm_helper.grounded_answer(
+            query=state.get("raw_query") or state["user_query"],
+            persona=persona,
+            language=language,
+            facts=facts,
+            passages=passages,
+            knowledge_only=(intent == "knowledge_qa"),
+        )
+        advisory["llm_used"] = llm_text is not None
+
+        if intent == "knowledge_qa":
+            answer = llm_text or llm_helper.extractive_knowledge_answer(state["user_query"], passages)
+            live = (
+                f"**Live context ({facts['harbor']}, {facts['vessel']}):** {facts['verdict']} — wave {facts['wave_hs_m']} m, "
+                f"wind {facts['wind_kt']} kt."
+            )
+            advisory["advisory_text"] = f"{answer}\n\n{live}"
+            if language == "en" or llm_text:
+                advisory["vernacular_text"] = advisory["advisory_text"]
+                advisory["voice_transcript"] = answer
+            else:
+                # Offline: localized live verdict template + English knowledge passage excerpt.
+                advisory["vernacular_text"] = f"{advisory['vernacular_text']}\n\n{answer}"
+            advisory["llm_summary"] = None
+        else:
+            advisory["llm_summary"] = llm_text
+
         artifacts["advisory_result"] = advisory
         trace = list(state.get("agent_trace", []))
         trace.append({
             "agent": "PersonaAdvisoryAgent",
-            "thought": f"Synthesized {state.get('persona')} advisory in '{state.get('detected_language')}' with official INCOIS/IMD disclaimer.",
+            "thought": (
+                f"Synthesized {persona} advisory in '{language}' "
+                f"({'LLM-grounded narrative + ' if llm_text else ''}deterministic rulebook facts, {len(passages)} citation(s))."
+            ),
             "action": "Persona & Vernacular Synthesis",
-            "observation": {"status": "complete", "language": state.get("detected_language")},
+            "observation": {"status": "complete", "language": language, "llm_used": llm_text is not None},
             "timestamp": time.strftime("%H:%M:%S"),
         })
         return {"agent_trace": trace}
+
+    @staticmethod
+    def _llm_facts(artifacts: Dict[str, Any]) -> Dict[str, Any]:
+        retrieved = artifacts["retrieved_data"]
+        spatial = artifacts["spatial_results"]
+        hazards = spatial["hazards"]
+        route = spatial["safe_route"]
+        tide = retrieved["tide_summary"]
+        pfz = next((p for p in spatial["evaluated_pfzs"] if p["safety_status"] in ("SAFE", "CAUTION")), None)
+        return {
+            "harbor": spatial["harbor"]["name"],
+            "landmark": spatial["harbor"]["landmark"],
+            "vessel": hazards.get("vessel_label"),
+            "verdict": hazards["overall_go_nogo"],
+            "wave_hs_m": hazards["mean_wave_hs_m"],
+            "wind_kt": retrieved["atmospheric_hazards"]["max_wind_knots"],
+            "lightning_risk": retrieved["atmospheric_hazards"]["lightning_risk"],
+            "tide": tide.get("advisory_note"),
+            "route_km": route.get("total_distance_km") if route.get("route_available") else None,
+            "route_bearing": route.get("initial_bearing") if route.get("route_available") else None,
+            "top_pfz": (
+                {"species": pfz["target_species"][:3], "depth": pfz["depth_range_m"], "distance_km": pfz["distance_km"], "bearing": pfz["bearing"]}
+                if pfz else None
+            ),
+            "alerts": [a["message"] for a in hazards["alerts"][:4]],
+            "productivity_drivers": spatial["diagnostics"].get("drivers", [])[:2],
+        }
 
     def _verify_safety_node(self, state: GraphState) -> Dict[str, Any]:
         """Hard Output Safety Rail: prevents unsafe departure/route outputs under NO-GO conditions."""
@@ -480,6 +634,11 @@ class SupervisorAgent:
                 clamped = True
             if "no-go" not in advisory["advisory_text"].lower() and "remain in harbor" not in advisory["advisory_text"].lower():
                 advisory["advisory_text"] = "**[SAFETY RAIL: NO-GO]** Remain in harbor.\n\n" + advisory["advisory_text"]
+                clamped = True
+            summary = advisory.get("llm_summary")
+            if summary and "no-go" not in summary.lower():
+                # Never let a generated narrative stand without the hard verdict next to it.
+                advisory["llm_summary"] = "**[SAFETY RAIL: NO-GO]** Remain in harbor. " + summary
                 clamped = True
 
         if not advisory.get("official_disclaimer"):
@@ -517,14 +676,37 @@ class SupervisorAgent:
             return "semi-explicit"
         return "implicit"
 
+    def _is_knowledge_question(self, query: str) -> bool:
+        """Conceptual / regulatory questions answered from the knowledge base (no location or time context)."""
+        q = query.lower().strip()
+        conceptual = re.match(
+            r"^(what (is|are|does|do|should|can|must)|what \w+ (\w+ )?(should|must|is|are|do|does)|what's|explain|define|tell me about|how (is|are|do|does|to)|why (do|does|are|is)|"
+            r"when (is|does|do)|which (rules|law|signal)|meaning of|describe)\b",
+            q,
+        ) or any(w in q for w in ["meaning of", "difference between", "what does", "rules for", "regulation", "explain"])
+        operational = any(
+            w in q for w in [
+                "today", "tomorrow", "tonight", "now", "this week", "right now", "near my", "my boat", "my harbor",
+                "my harbour", "safe to go", "safe to venture", "nearest", "current", "show ", "find ", "route for",
+            ]
+        )
+        # Whole basins ("cyclone season in the Bay of Bengal") are topics, not a harbor-specific request.
+        q_local = re.sub(r"\b(bay of bengal|arabian sea|indian ocean)\b", " ", q)
+        return bool(conceptual) and not operational and not self._mentions_location(q_local)
+
     def _classify_intent(self, query: str) -> str:
         q = query.lower()
+        if self._is_knowledge_question(query):
+            return "knowledge_qa"
         if any(w in q for w in ["decline", "why has", "reduced", "dropped", "productivity", "anomaly"]):
             return "productivity_decline"
         if any(w in q for w in ["route", "safest path", "navigate", "way to", "corridor"]):
             return "route_optimization"
         if any(w in q for w in ["avoid", "mpa", "imbl", "boundary", "geofence", "restricted", "ban"]):
             return "geofence_check"
+        # An explicit fishing-zone request ("nearest safe PFZ") is a PFZ search, safety rules still apply.
+        if any(w in q for w in ["pfz", "fishing zone", "fishing ground", "tuna", "mackerel", "sardine", "chlorophyll"]):
+            return "pfz_search"
         if any(w in q for w in ["safe", "tide", "wave", "weather", "lightning", "cyclone", "storm", "wind"]):
             return "safety_weather_tide"
         if any(w in q for w in ["pfz", "fishing zone", "tuna", "chlorophyll", "sst", "fish"]):
