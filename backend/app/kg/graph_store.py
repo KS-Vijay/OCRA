@@ -1,5 +1,6 @@
 import networkx as nx
-from typing import List, Dict, Any, Tuple, Optional
+from typing import Any, Dict, List, Optional
+
 
 class MarineSGMKG:
     """
@@ -7,150 +8,178 @@ class MarineSGMKG:
     for the Marine Ecosystem domain, based on GeoGraphRAG (Liang et al., 2025).
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.graph = nx.DiGraph()
         self._build_ontology()
 
-    def _build_ontology(self):
-        # 1. IO-Data Entities (Data layers, parameters, targets)
+    def _build_ontology(self) -> None:
         io_entities = {
-            "SST_Raster": {"type": "IO_Data", "desc": "Sea Surface Temperature raster from ISRO/INSAT-3D (°C)"},
-            "Chlorophyll_Raster": {"type": "IO_Data", "desc": "Chlorophyll-a concentration from Oceansat OCM-3 (mg/m³)"},
-            "Bathymetry_Vector": {"type": "IO_Data", "desc": "GEBCO ocean depth contours (20m, 50m, 100m, 200m isobaths)"},
-            "Wind_Vector_Field": {"type": "IO_Data", "desc": "Zonal/Meridional wind speed and direction (knots)"},
-            "Wave_Field": {"type": "IO_Data", "desc": "Significant wave height Hs (m) and wave period from INCOIS SWAN"},
-            "MPA_Boundary": {"type": "IO_Data", "desc": "Marine Protected Area polygons (ecological no-take zones)"},
-            "Harbor_Locations": {"type": "IO_Data", "desc": "Fishing harbors, landing centers, and coastal lighthouses"},
-            "Thermal_Fronts": {"type": "Derived_Data", "desc": "Extracted SST spatial gradient boundary lines"},
-            "Chlorophyll_Blooms": {"type": "Derived_Data", "desc": "High marine primary productivity polygon plumes"},
-            "Ocean_Eddies": {"type": "Derived_Data", "desc": "Upwelling/Downwelling vortex cores detected via Okubo-Weiss parameter"},
-            "PFZ_Candidate_Zones": {"type": "Derived_Data", "desc": "Potential Fishing Zones synthesized from oceanographic co-occurrence"},
-            "Marine_Hazard_Zones": {"type": "Derived_Data", "desc": "High wave (>2.5m) and gale wind exclusion polygons"},
-            "Safe_Nav_Corridors": {"type": "Derived_Data", "desc": "Safe navigation routing channels avoiding hazards"},
-            "Advisory_Recommendation": {"type": "Target_Output", "desc": "Final evidence-based advisory with coordinates & safety guidelines"}
+            "SST_Raster": {"type": "IO_Data", "desc": "Sea Surface Temperature grid from NASA JPL MUR SST / Open-Meteo (°C)"},
+            "SSHA_Altimetry_Field": {"type": "IO_Data", "desc": "Copernicus DUACS NRT Sea Level Anomaly (SLA) & Geostrophic Currents (u, v)"},
+            "Chlorophyll_Raster": {"type": "IO_Data", "desc": "Chlorophyll-a concentration from NOAA/Copernicus/OCM-3 (mg/m³)"},
+            "Bathymetry_Vector": {"type": "IO_Data", "desc": "GEBCO / shelf depth contours (20m, 50m, 100m, 200m isobaths)"},
+            "Wind_Vector_Field": {"type": "IO_Data", "desc": "10m wind speed, gusts, and direction (knots)"},
+            "Wave_Field": {"type": "IO_Data", "desc": "Significant wave height Hs (m) and swell period Tp (s)"},
+            "Tide_Series": {"type": "IO_Data", "desc": "Hourly sea-level & harmonic high/low tide curve (m MSL)"},
+            "Lightning_Squall_Field": {"type": "IO_Data", "desc": "Convective CAPE, WMO thunderstorm codes & GDACS cyclone tracks"},
+            "Climatology_Baseline": {"type": "IO_Data", "desc": "Monthly historical SST, Chl-a, and upwelling baseline normals"},
+            "MPA_Boundary": {"type": "IO_Data", "desc": "Marine Protected Area no-take & seasonal sanctuary polygons"},
+            "IMBL_Boundary": {"type": "IO_Data", "desc": "International Maritime Boundary Lines with 3.0 nm alert buffer"},
+            "Operational_Geofence": {"type": "IO_Data", "desc": "Port channels, naval zones, and seasonal monsoon ban rules"},
+            "Harbor_Locations": {"type": "IO_Data", "desc": "Indian fishing harbors, landing centers, and lighthouses"},
+            "Thermal_Fronts": {"type": "Derived_Data", "desc": "Extracted horizontal SST gradient lines (||∇SST||)"},
+            "Eddy_Cores": {"type": "Derived_Data", "desc": "Okubo-Weiss mesoscale cyclonic & anticyclonic eddy cores"},
+            "Chlorophyll_Blooms": {"type": "Derived_Data", "desc": "High primary productivity polygons & species envelopes"},
+            "Tidal_Bar_State": {"type": "Derived_Data", "desc": "Flood/ebb phase, high/low windows & bar-crossing risk"},
+            "PFZ_Candidate_Zones": {"type": "Derived_Data", "desc": "Potential Fishing Zones synthesized from ocean co-occurrence"},
+            "Marine_Hazard_Zones": {"type": "Derived_Data", "desc": "Vessel-class wave, cyclone, squall, and geofence exclusions"},
+            "Productivity_Anomalies": {"type": "Derived_Data", "desc": "Multi-factor SST/Chl-a/upwelling anomaly diagnostics"},
+            "Safe_Nav_Route": {"type": "Derived_Data", "desc": "A* multi-waypoint hazard-avoiding navigation corridor"},
+            "Advisory_Recommendation": {"type": "Target_Output", "desc": "Evidence-based advisory with route, alerts & citations"},
         }
 
         for node_id, attrs in io_entities.items():
             self.graph.add_node(node_id, **attrs)
 
-        # 2. Functional Step Entities (Geospatial & Oceanographic Processing Operators)
         functional_operators = {
             "ThermalFrontExtraction": {
                 "type": "Functional_Operator",
-                "desc": "Calculates ||∇SST|| and flags sharp thermal discontinuities (>0.5°C/km)",
+                "desc": "Calculates horizontal ||∇SST|| (°C/km) over spherical grid spacing",
                 "inputs": ["SST_Raster"],
                 "outputs": ["Thermal_Fronts"],
-                "parameters": {"min_gradient_c_per_km": 0.5}
+                "parameters": {"min_gradient_c_per_km": 0.15},
+            },
+            "EddyDetectionSSHA": {
+                "type": "Functional_Operator",
+                "desc": "Computes Okubo-Weiss W = s_n^2 + s_s^2 - omega^2 on SSHA/geostrophic velocity fields",
+                "inputs": ["SSHA_Altimetry_Field"],
+                "outputs": ["Eddy_Cores"],
+                "parameters": {"w_std_factor": -0.2},
             },
             "ChlorophyllBloomDelineation": {
                 "type": "Functional_Operator",
-                "desc": "Thresholds ocean color chlorophyll-a concentration (0.2 to 2.0 mg/m³)",
-                "inputs": ["Chlorophyll_Raster"],
+                "desc": "Thresholds Chl-a (0.2–2.5 mg/m³) & maps species habitat envelopes",
+                "inputs": ["Chlorophyll_Raster", "SST_Raster", "Bathymetry_Vector"],
                 "outputs": ["Chlorophyll_Blooms"],
-                "parameters": {"min_chl_mg_m3": 0.2, "max_chl_mg_m3": 2.0}
+                "parameters": {"min_chl_mg_m3": 0.2, "max_chl_mg_m3": 2.5},
             },
-            "OkuboWeissEddyDetection": {
+            "TidalBarAnalysis": {
                 "type": "Functional_Operator",
-                "desc": "Calculates W = sn² + ss² - ω² for mesoscale eddy upwelling centers",
-                "inputs": ["SST_Raster", "Wave_Field"],
-                "outputs": ["Ocean_Eddies"],
-                "parameters": {"w_threshold": -0.2}
+                "desc": "Extracts high/low tide peaks, flood/ebb phase & opposing-swell bar risk",
+                "inputs": ["Tide_Series", "Wave_Field"],
+                "outputs": ["Tidal_Bar_State"],
+                "parameters": {"ebb_swell_threshold_m": 1.5},
             },
             "PFZIntersectionAnalysis": {
                 "type": "Functional_Operator",
-                "desc": "Spatially intersects thermal fronts, chlorophyll plumes, and continental shelf bathymetry",
+                "desc": "Intersects thermal fronts, chlorophyll plumes, and shelf bathymetry",
                 "inputs": ["Thermal_Fronts", "Chlorophyll_Blooms", "Bathymetry_Vector"],
                 "outputs": ["PFZ_Candidate_Zones"],
-                "parameters": {"max_shelf_depth_m": 200, "buffer_dist_km": 5.0}
+                "parameters": {"max_shelf_depth_m": 200},
             },
             "MarineHazardBuffer": {
                 "type": "Functional_Operator",
-                "desc": "Computes safety exclusion buffers around rough seas and gale force winds",
-                "inputs": ["Wind_Vector_Field", "Wave_Field"],
+                "desc": "Enforces vessel-class Hs limits, IMD cyclone/squall rules, monsoon bans, MPAs & IMBLs",
+                "inputs": ["Wind_Vector_Field", "Wave_Field", "Lightning_Squall_Field", "MPA_Boundary", "IMBL_Boundary", "Operational_Geofence"],
                 "outputs": ["Marine_Hazard_Zones"],
-                "parameters": {"max_wave_height_m": 2.5, "max_wind_knots": 25.0}
+                "parameters": {"imbl_buffer_nm": 3.0},
             },
-            "SafetyConstraintFilter": {
+            "SafeRouteOptimization": {
                 "type": "Functional_Operator",
-                "desc": "Excludes MPAs and Marine Hazard Zones from PFZ candidates and computes distance from harbors",
-                "inputs": ["PFZ_Candidate_Zones", "Marine_Hazard_Zones", "MPA_Boundary", "Harbor_Locations"],
-                "outputs": ["Safe_Nav_Corridors", "Advisory_Recommendation"],
-                "parameters": {"safe_distance_buffer_nm": 3.0}
-            }
+                "desc": "Runs A* cost-surface pathfinding from harbor avoiding hazards, shoals, MPAs & IMBLs",
+                "inputs": ["Harbor_Locations", "PFZ_Candidate_Zones", "Marine_Hazard_Zones", "Bathymetry_Vector"],
+                "outputs": ["Safe_Nav_Route"],
+                "parameters": {"algorithm": "A*", "grid_resolution": 16},
+            },
+            "ProductivityDeclineAttribution": {
+                "type": "Functional_Operator",
+                "desc": "Compares current SST/Chl-a/upwelling against monthly baseline climatology",
+                "inputs": ["SST_Raster", "Chlorophyll_Raster", "Climatology_Baseline"],
+                "outputs": ["Productivity_Anomalies"],
+                "parameters": {"anomaly_sst_c": 0.8},
+            },
+            "PersonaSafetySynthesis": {
+                "type": "Functional_Operator",
+                "desc": "Applies hard rulebook safety checks & formats role/language-specific advisory",
+                "inputs": ["Safe_Nav_Route", "Tidal_Bar_State", "Productivity_Anomalies", "Marine_Hazard_Zones"],
+                "outputs": ["Advisory_Recommendation"],
+                "parameters": {"advisory_only": True},
+            },
         }
 
         for op_id, attrs in functional_operators.items():
             self.graph.add_node(op_id, **attrs)
-            # Add input edges (IO -> Operator)
             for inp in attrs["inputs"]:
                 self.graph.add_edge(inp, op_id, relation="consumed_by")
-            # Add output edges (Operator -> IO)
             for out in attrs["outputs"]:
                 self.graph.add_edge(op_id, out, relation="produces")
 
-    def retrieve_subgraph_for_demand(self, target_output: str = "Advisory_Recommendation") -> Dict[str, Any]:
+    def retrieve_subgraph_for_intent(self, intent_category: str = "general_advisory") -> Dict[str, Any]:
         """
-        Executes GeoGraphRAG 3-stage subgraph retrieval:
-        1. Dense graph extraction: Finds all paths from available inputs to target
-        2. Subgraph self-generation: Prunes unreachable / redundant paths
-        3. Solution graph extension: Injects parameters & structural execution order
+        GeoGraphRAG 3-stage subgraph retrieval tailored to query intent:
+          1. Dense extraction of ancestors for intent target(s)
+          2. Prune operators unrelated to the requested intent
+          3. Solution graph extension with topological execution order
         """
-        if target_output not in self.graph:
-            target_output = "Advisory_Recommendation"
+        intent_targets = {
+            "pfz_search": ["PFZ_Candidate_Zones", "Safe_Nav_Route", "Marine_Hazard_Zones", "Eddy_Cores"],
+            "safety_weather_tide": ["Marine_Hazard_Zones", "Tidal_Bar_State"],
+            "route_optimization": ["Safe_Nav_Route", "Tidal_Bar_State"],
+            "productivity_decline": ["Productivity_Anomalies", "Thermal_Fronts", "Chlorophyll_Blooms", "Eddy_Cores"],
+            "geofence_check": ["Marine_Hazard_Zones", "Safe_Nav_Route"],
+            "general_advisory": ["Advisory_Recommendation"],
+        }
+        seeds = intent_targets.get(intent_category, ["Advisory_Recommendation"])
 
-        # Reverse traversal to find all ancestor dependencies
-        ancestors = nx.ancestors(self.graph, target_output) | {target_output}
-        subgraph = self.graph.subgraph(ancestors)
+        selected_nodes = set()
+        for s in seeds:
+            if s in self.graph:
+                selected_nodes |= nx.ancestors(self.graph, s) | {s}
+        selected_nodes.add("PersonaSafetySynthesis")
+        selected_nodes.add("Advisory_Recommendation")
 
-        nodes = []
-        for n in subgraph.nodes():
-            nodes.append({
+        subgraph = self.graph.subgraph(selected_nodes)
+        nodes = [
+            {
                 "id": n,
                 "type": self.graph.nodes[n].get("type", "Unknown"),
                 "desc": self.graph.nodes[n].get("desc", ""),
-                "parameters": self.graph.nodes[n].get("parameters", {})
-            })
-
-        edges = []
-        for u, v in subgraph.edges():
-            edges.append({
-                "from": u,
-                "to": v,
-                "relation": self.graph.edges[u, v].get("relation", "connects")
-            })
-
-        # Generate topological execution order of functional operators
-        functional_operators = [
+                "parameters": self.graph.nodes[n].get("parameters", {}),
+            }
+            for n in subgraph.nodes()
+        ]
+        edges = [
+            {"from": u, "to": v, "relation": self.graph.edges[u, v].get("relation", "connects")}
+            for u, v in subgraph.edges()
+        ]
+        operators = [
             n for n in nx.topological_sort(subgraph)
             if self.graph.nodes[n].get("type") == "Functional_Operator"
         ]
 
         return {
-            "target": target_output,
+            "intent": intent_category,
             "nodes": nodes,
             "edges": edges,
-            "execution_plan": functional_operators
+            "execution_plan": operators,
         }
 
     def get_full_graph_serialized(self) -> Dict[str, Any]:
-        """Returns the full knowledge graph for frontend visualization."""
-        nodes = []
-        for n in self.graph.nodes():
-            nodes.append({
+        nodes = [
+            {
                 "id": n,
                 "label": n.replace("_", " "),
                 "type": self.graph.nodes[n].get("type", "Unknown"),
                 "desc": self.graph.nodes[n].get("desc", ""),
-                "params": self.graph.nodes[n].get("parameters", {})
-            })
-        edges = []
-        for u, v in self.graph.edges():
-            edges.append({
-                "source": u,
-                "target": v,
-                "relation": self.graph.edges[u, v].get("relation", "connects")
-            })
+                "params": self.graph.nodes[n].get("parameters", {}),
+            }
+            for n in self.graph.nodes()
+        ]
+        edges = [
+            {"source": u, "target": v, "relation": self.graph.edges[u, v].get("relation", "connects")}
+            for u, v in self.graph.edges()
+        ]
         return {"nodes": nodes, "links": edges}
 
-# Singleton instance
+
 marine_kg = MarineSGMKG()
