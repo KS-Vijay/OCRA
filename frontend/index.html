@@ -2,88 +2,152 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ORCA-Agents | Marine Ecosystem Collaborative Advisory Platform</title>
-    <!-- Modern Typography: Outfit & Space Grotesk -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>ORCA-Agents | Marine Ecosystem Advisory Platform</title>
+    <link rel="icon" type="image/png" href="assets/icon-192.png">
+    <link rel="apple-touch-icon" href="assets/icon-192.png">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#070d1a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    
-    <!-- Leaflet GIS CSS -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
     <link rel="stylesheet" href="css/styles.css">
 </head>
-<body>
-    <!-- Top Header Bar -->
+<body data-persona="fisherman" data-fisherman-mode="harbor">
     <header class="app-header">
         <div class="brand-section">
-            <div class="logo-badge">
+            <div class="logo-badge" aria-hidden="true">
                 <span class="logo-icon">🌊</span>
-                <div class="pulse-indicator" title="Connected to Real-time Marine Stream"></div>
+                <div class="pulse-indicator"></div>
             </div>
             <div class="title-meta">
-                <div class="app-title">ORCA-AGENTS <span class="badge-v1">v1.0</span></div>
-                <div class="app-subtitle">Evidence-Based Marine Ecosystem Advisory • SIH 2026</div>
+                <h1 class="app-title">ORCA-AGENTS <span class="badge-v1">v2.0</span></h1>
+                <div class="app-subtitle">Marine Intelligence &amp; Safe Routing • Field Advisory System</div>
             </div>
         </div>
 
-        <!-- Global Region & Persona Selectors -->
-        <div class="header-controls">
-            <!-- Maritime Region Selector -->
+        <nav class="header-controls toolbar" aria-label="Workspace controls">
             <div class="control-group">
-                <label for="regionSelect">Maritime Sector:</label>
+                <label for="regionSelect">Sector:</label>
                 <select id="regionSelect" class="styled-select">
-                    <option value="bay_of_bengal" selected>Bay of Bengal (Vizag / Chennai)</option>
-                    <option value="arabian_sea">Arabian Sea (Kochi / Mumbai)</option>
-                    <option value="palk_bay">Palk Bay & Mannar (Rameswaram)</option>
+                    <option value="bay_of_bengal" selected>Andhra &amp; TN North (Vizag / Chennai)</option>
+                    <option value="palk_bay">Palk Bay &amp; Mannar (Rameswaram / Tuticorin)</option>
+                    <option value="odisha_bengal">Odisha &amp; West Bengal (Paradeep / Digha)</option>
+                    <option value="arabian_sea">Malabar / Kerala Coast (Kochi)</option>
+                    <option value="konkan_karnataka">Konkan &amp; Karnataka (Mumbai / Mangaluru)</option>
+                    <option value="gujarat_coast">Gujarat &amp; Sir Creek (Veraval / Okha)</option>
+                    <option value="andaman_islands">Andaman &amp; Nicobar Islands (Port Blair)</option>
                 </select>
             </div>
 
-            <!-- Stakeholder Persona Selector -->
             <div class="control-group">
                 <label for="personaSelect">Persona:</label>
                 <select id="personaSelect" class="styled-select persona-select">
-                    <option value="fisherman" selected>🎣 Fisherman (Navigational Advisory)</option>
-                    <option value="authority">🛡️ Coastal Authority (Hazard Alert)</option>
-                    <option value="researcher">🔬 Marine Researcher (Oceanographic)</option>
+                    <option value="fisherman" selected>🎣 Fisherman</option>
+                    <option value="authority">🛡️ Port Authority</option>
+                    <option value="researcher">🔬 Marine Scientist</option>
                 </select>
             </div>
 
-            <!-- Language Selector -->
+            <div class="control-group" id="vesselClassGroup">
+                <label for="vesselSelect">Boat:</label>
+                <select id="vesselSelect" class="styled-select">
+                    <option value="class_a">Class A: Canoe / Kattumaram</option>
+                    <option value="class_b" selected>Class B: Motorized FRP</option>
+                    <option value="class_c">Class C: Mechanized Trawler</option>
+                </select>
+            </div>
+
             <div class="control-group">
-                <label for="languageSelect">Language:</label>
+                <label for="languageSelect">Lang:</label>
                 <select id="languageSelect" class="styled-select">
-                    <option value="en" selected>English</option>
+                    <option value="auto" selected>Auto-Detect (LID)</option>
+                    <option value="en">English</option>
                     <option value="ta">தமிழ் (Tamil)</option>
                     <option value="te">తెలుగు (Telugu)</option>
                     <option value="ml">മലയാളം (Malayalam)</option>
                     <option value="hi">हिन्दी (Hindi)</option>
+                    <option value="gu">ગુજરાતી (Gujarati)</option>
+                    <option value="mr">मराठी (Marathi)</option>
+                    <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                    <option value="or">ଓଡ଼ିଆ (Odia)</option>
+                    <option value="bn">বাংলা (Bengali)</option>
                 </select>
             </div>
 
-            <!-- Action Buttons -->
-            <button id="scenarioBtn" class="btn btn-secondary" title="Simulate Climate & Storm Scenarios">
-                ⚡ What-If Simulator
+            <!-- Dual-Mode Fisherman Toggle (visible only in Fisherman persona) -->
+            <button type="button" id="fishermanModeBtn" class="btn btn-mode only-fisherman" title="Switch between Harbor Planning and At-Sea Cockpit">
+                ⛵ Switch to On-Water Mode
             </button>
-            <button id="kgBtn" class="btn btn-secondary" title="View S-GMKG Knowledge Graph">
-                🕸️ S-GMKG Graph
+
+            <button type="button" id="chartsBtn" class="btn btn-secondary not-at-sea" title="View 72h Wave, Tide &amp; Productivity Anomaly Charts">
+                📊 72h Charts
             </button>
-        </div>
+            <button type="button" id="scenarioBtn" class="btn btn-secondary only-researcher-authority" title="Simulate Climate &amp; Storm Scenarios">
+                ⚡ What-If
+            </button>
+            <button type="button" id="kgBtn" class="btn btn-secondary only-researcher" title="View S-GMKG Knowledge Graph">
+                🕸️ S-GMKG
+            </button>
+            <button type="button" id="exportGeoBtn" class="btn btn-secondary only-researcher" title="Download Current GeoJSON">
+                ⬇ GeoJSON
+            </button>
+        </nav>
     </header>
 
-    <!-- Main Application Grid -->
+    <!-- Proactive Hazard & Geofence Banner -->
+    <div id="proactiveAlertBanner" class="proactive-banner hidden" role="status" aria-live="polite">
+        <div class="banner-text">
+            <strong id="bannerSeverity">ALERT</strong>
+            <span id="bannerMessage">Checking live coastal conditions...</span>
+        </div>
+        <div class="banner-actions">
+            <span id="stalenessBadge" class="staleness-pill">Live</span>
+            <button type="button" id="approveBroadcastBtn" class="btn btn-primary only-authority">Approve &amp; Broadcast</button>
+        </div>
+    </div>
+
     <main class="main-layout">
-        <!-- Left: Interactive GIS Map Console -->
-        <section class="map-container-wrapper">
+        <!-- Left: Map + Floating Controls + At-Sea Cockpit -->
+        <section class="map-container-wrapper" aria-label="Interactive marine map">
             <div id="map" class="map-canvas"></div>
 
-            <!-- Map Floating Layer Toggles & Legend -->
-            <div class="map-layer-panel glass-panel">
-                <div class="layer-panel-header">
-                    <h4>📡 Oceanographic Layers</h4>
-                    <span class="sensor-badge">ISRO / INCOIS Feeds</span>
+            <!-- Fisherman Mode B: On-Water / At-Sea High-Contrast Cockpit -->
+            <section id="atSeaCockpit" class="at-sea-cockpit glass-panel hidden" aria-label="At-Sea Navigation Cockpit">
+                <div class="cockpit-header">
+                    <span id="cockpitGoBadge" class="go-badge go-safe">SAFE</span>
+                    <span id="cockpitSyncLabel" class="sync-label">Offline Ready</span>
                 </div>
-                <div class="layer-toggles">
+                <div class="cockpit-bearing-box">
+                    <div class="cockpit-label"><span data-i18n="cockpitCourseFrom">Course from</span> <span id="cockpitLandmark">Lighthouse</span></div>
+                    <div id="cockpitBearing" class="cockpit-bearing">--°</div>
+                    <div id="cockpitDistance" class="cockpit-distance">-- km to Safe PFZ</div>
+                </div>
+                <div class="cockpit-grid">
+                    <div class="cockpit-stat">
+                        <span class="chip-label" data-i18n="cockpitWaveWind">Wave / Wind</span>
+                        <strong id="cockpitSeaState">-- m / -- kt</strong>
+                    </div>
+                    <div class="cockpit-stat">
+                        <span class="chip-label" data-i18n="cockpitNextTide">Next Tide</span>
+                        <strong id="cockpitTide">--</strong>
+                    </div>
+                </div>
+                <div id="cockpitGpsStatus" class="cockpit-gps">GPS Geofence Watchdog: Tap below to activate</div>
+                <div class="cockpit-actions">
+                    <button type="button" id="gpsWatchBtn" class="btn btn-secondary">📍 Start GPS Geofence</button>
+                    <button type="button" id="cockpitSpeakBtn" class="btn btn-primary">🔊 Replay Advisory</button>
+                </div>
+            </section>
+
+            <!-- GIS Layer Toggles & Metrics Strip -->
+            <div id="gisLayerPanel" class="map-layer-panel glass-panel not-at-sea">
+                <div class="layer-panel-header">
+                    <h2 data-i18n="layerTitle">📡 Oceanographic Layers</h2>
+                    <span class="sensor-badge" id="provenanceBadge">Tier 1/2 Live Feeds</span>
+                </div>
+                <div class="layer-toggles only-researcher-authority">
                     <label class="toggle-item">
                         <input type="checkbox" id="layerThermalFronts" checked>
                         <span class="color-dot dot-cyan"></span>
@@ -100,154 +164,162 @@
                         <span class="toggle-label">Potential Fishing Zones (PFZ)</span>
                     </label>
                     <label class="toggle-item">
+                        <input type="checkbox" id="layerSafeRoute" checked>
+                        <span class="color-dot dot-white"></span>
+                        <span class="toggle-label">A* Safe Navigation Route</span>
+                    </label>
+                    <label class="toggle-item">
                         <input type="checkbox" id="layerHazards" checked>
                         <span class="color-dot dot-red"></span>
-                        <span class="toggle-label">Rough Sea / Gale Hazard Zones</span>
+                        <span class="toggle-label">No-Go Sea &amp; Hazard Zones</span>
                     </label>
                     <label class="toggle-item">
                         <input type="checkbox" id="layerHarbors" checked>
                         <span class="color-dot dot-blue"></span>
-                        <span class="toggle-label">Harbors & MPAs</span>
+                        <span class="toggle-label">Harbors, MPAs &amp; IMBL</span>
                     </label>
                 </div>
-                <!-- Realtime Environmental Metrics Strip -->
+
                 <div class="env-metrics-strip">
                     <div class="metric-chip">
-                        <span class="chip-label">SST Core</span>
-                        <span id="metricSST" class="chip-val">28.4 °C</span>
+                        <span class="chip-label" data-i18n="sstLabel">SST Core</span>
+                        <span id="metricSST" class="chip-val">-- °C</span>
                     </div>
                     <div class="metric-chip">
-                        <span class="chip-label">Wave Hs</span>
-                        <span id="metricWave" class="chip-val">1.6 m (Safe)</span>
+                        <span class="chip-label" data-i18n="waveLabel">Wave Hs</span>
+                        <span id="metricWave" class="chip-val">-- m</span>
                     </div>
                     <div class="metric-chip">
-                        <span class="chip-label">Wind</span>
-                        <span id="metricWind" class="chip-val">14 kts SSW</span>
+                        <span class="chip-label" data-i18n="windLabel">Wind / Squall</span>
+                        <span id="metricWind" class="chip-val">-- kt</span>
                     </div>
                     <div class="metric-chip">
-                        <span class="chip-label">Confidence</span>
-                        <span id="metricConf" class="chip-val highlight-val">94.2%</span>
+                        <span class="chip-label" data-i18n="tideLabel">Next Tide</span>
+                        <span id="metricTide" class="chip-val highlight-val">--</span>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- Right: Multi-Agent Conversational & Reasoning Sidebar -->
-        <aside class="sidebar-wrapper glass-panel">
-            <!-- Sidebar Header -->
+        <!-- Right: Conversational Advisory & ReAct Reasoning Sidebar -->
+        <aside class="sidebar-wrapper glass-panel not-at-sea" aria-label="Conversational Advisory">
             <div class="sidebar-header">
                 <div class="agent-status-badge">
                     <span class="status-indicator"></span>
-                    <span>LangGraph Multi-Agent Ensemble Active</span>
+                    <span>LangGraph Multi-Agent + S-GMKG Active</span>
                 </div>
-                <button id="clearChatBtn" class="btn-icon" title="Clear Chat">↺</button>
+                <button type="button" id="clearChatBtn" class="btn-icon" aria-label="Reset conversation">↺</button>
             </div>
 
-            <!-- Chat Messages Log -->
             <div id="chatMessages" class="chat-messages-container">
-                <!-- Welcome Card -->
                 <div class="chat-message assistant welcome-card">
                     <div class="message-sender">
-                        <span class="agent-avatar">🌊</span>
+                        <span aria-hidden="true">🌊</span>
                         <strong>ORCA Supervisor</strong>
-                        <span class="timestamp">Just now</span>
+                        <span class="timestamp">Ready</span>
                     </div>
                     <div class="message-content">
-                        <p>Welcome! I am the <strong>ORCA Multi-Agent Oceanographic Advisory System</strong>. I coordinate specialized agents using RAG over ISRO MOSDAC, INCOIS, and GEBCO datasets.</p>
-                        <p>Select your persona, or click any suggestion below to generate evidence-based advisories with real-time map visualizations.</p>
-                        
+                        <p>Ask in <strong>any coastal language or English</strong>. Multi-turn context is preserved across follow-ups (e.g., <em>"What about tomorrow morning?"</em>).</p>
                         <div class="prompt-chips">
-                            <button class="chip-btn" data-query="Find high-yield safe tuna fishing zones off Visakhapatnam tomorrow">
-                                🐟 Safe Tuna Zones (Vizag)
+                            <button type="button" class="chip-btn" data-i18n="chip1" data-query="Where is the nearest safe Potential Fishing Zone today?">
+                                🐟 Nearest Safe PFZ
                             </button>
-                            <button class="chip-btn" data-query="What is the coastal sea state and wave hazard status for Chennai port?">
-                                ⚠️ Wave Hazard Alert (Chennai)
+                            <button type="button" class="chip-btn" data-i18n="chip2" data-query="Is it safe to venture into the sea tomorrow morning?">
+                                ⚠️ Safe Tomorrow Morning?
                             </button>
-                            <button class="chip-btn" data-query="Calculate chlorophyll concentration and SST thermal front gradient in Palk Bay">
-                                🔬 Thermal Front Analysis (Palk Bay)
+                            <button type="button" class="chip-btn" data-i18n="chip3" data-query="What are the tide, weather, lightning, and sea conditions near my harbor?">
+                                🌊 Tides &amp; Lightning
                             </button>
-                            <button class="chip-btn" data-query="Show safe operational boundaries avoiding Marine Protected Areas">
-                                🛡️ MPA Boundary Check
+                            <button type="button" class="chip-btn" data-i18n="chip4" data-query="Why has fish productivity declined in this coastal region?">
+                                📉 Productivity Decline
                             </button>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- Live Multi-Agent ReAct Collaboration Trail (Collapsible) -->
-            <div class="reasoning-trail-section">
-                <div class="trail-header" id="toggleTrailBtn">
-                    <span>🧠 Multi-Agent Thought & Planning Trail (ReAct Loop)</span>
-                    <span id="trailToggleIcon">▼</span>
-                </div>
+            <!-- Collapsible ReAct Reasoning Trail (Native <details>) -->
+            <details class="reasoning-trail-section" id="trailDetails" open>
+                <summary class="trail-header">🧠 Multi-Agent ReAct Trail &amp; S-GMKG</summary>
                 <div id="trailContent" class="trail-content open">
                     <div class="trace-step">
                         <span class="trace-agent">Supervisor</span>
-                        <span class="trace-desc">Ready to decompose natural language queries into dynamic Task DAGs.</span>
+                        <span class="trace-desc">Ready for multi-turn query decomposition &amp; Auto-LID.</span>
                     </div>
                 </div>
-            </div>
+            </details>
 
-            <!-- Chat Input Box -->
             <div class="chat-input-wrapper">
                 <form id="chatForm" class="chat-form">
                     <div class="input-row">
-                        <input type="text" id="userInput" placeholder="Ask about fishing zones, wave hazards, or ocean front gradients..." autocomplete="off" required>
-                        <button type="button" id="voiceInputBtn" class="btn-icon voice-btn" title="Speak in Vernacular Language">🎤</button>
-                        <button type="submit" id="sendBtn" class="btn btn-primary">Analyze ➔</button>
+                        <input type="text" id="userInput" placeholder="Ask about PFZ, safe route, tides, lightning..." required>
+                        <button type="button" id="voiceInputBtn" class="btn-icon voice-btn" aria-label="Voice input">🎤</button>
+                        <button type="submit" id="sendBtn" class="btn btn-primary">Analyze</button>
                     </div>
                 </form>
             </div>
         </aside>
     </main>
 
-    <!-- Modal 1: What-If Scenario Simulator -->
-    <div id="scenarioModal" class="modal-overlay hidden">
-        <div class="modal-card glass-panel">
-            <div class="modal-header">
-                <h3>⚡ Oceanographic "What-If" Scenario Simulator</h3>
-                <button class="modal-close-btn" id="closeScenarioModal">&times;</button>
-            </div>
-            <div class="modal-body">
-                <p>Simulate climate perturbations and extreme storm displacement on marine primary productivity and fishing zones.</p>
-                <div class="form-row">
-                    <label>Scenario Type:</label>
-                    <select id="scenarioTypeSelect" class="styled-select">
-                        <option value="sst_warming">Marine Heatwave / SST Warming Anomaly</option>
-                        <option value="cyclone_shift">Tropical Depression / Cyclone Displacement</option>
-                    </select>
-                </div>
-                <div class="form-row">
-                    <label>Intensity Perturbation (Delta):</label>
-                    <div class="range-wrapper">
-                        <input type="range" id="deltaRange" min="0.5" max="3.0" step="0.5" value="1.5">
-                        <span id="deltaValueDisplay" class="range-display">+1.5 °C</span>
-                    </div>
-                </div>
-                <div class="modal-actions">
-                    <button id="runSimulationBtn" class="btn btn-primary">Run Simulation Model</button>
-                </div>
-                <div id="simulationResultBox" class="sim-result-box hidden"></div>
+    <!-- Native Modal Dialog 1: 72h Forecast & Productivity Anomaly Charts -->
+    <dialog id="chartsDialog" class="native-dialog glass-panel kg-modal-card" closedby="any">
+        <div class="modal-header">
+            <h2>📊 72-Hour Sea, Tide &amp; Anomaly Charts</h2>
+            <form method="dialog"><button class="modal-close-btn" aria-label="Close charts">&times;</button></form>
+        </div>
+        <div class="modal-body">
+            <div class="charts-grid">
+                <div class="chart-box"><canvas id="waveWindChart"></canvas></div>
+                <div class="chart-box"><canvas id="tideChart"></canvas></div>
+                <div class="chart-box chart-wide"><canvas id="anomalyChart"></canvas></div>
             </div>
         </div>
-    </div>
+    </dialog>
 
-    <!-- Modal 2: Marine S-GMKG Knowledge Graph Viewer -->
-    <div id="kgModal" class="modal-overlay hidden">
-        <div class="modal-card glass-panel kg-modal-card">
-            <div class="modal-header">
-                <h3>🕸️ Marine S-GMKG Knowledge Graph Explorer</h3>
-                <button class="modal-close-btn" id="closeKgModal">&times;</button>
-            </div>
-            <div class="modal-body">
-                <p>Interactive representation of the Spatially-explicit Geospatial Modeling Knowledge Graph (GeoGraphRAG) powering ORCA-Agents.</p>
-                <div id="kgGraphContainer" class="kg-graph-canvas"></div>
-            </div>
+    <!-- Native Modal Dialog 2: What-If Scenario Simulator -->
+    <dialog id="scenarioDialog" class="native-dialog glass-panel" closedby="any">
+        <div class="modal-header">
+            <h2>⚡ Oceanographic "What-If" Simulator</h2>
+            <form method="dialog"><button class="modal-close-btn" aria-label="Close simulator">&times;</button></form>
         </div>
-    </div>
+        <div class="modal-body">
+            <p>Simulate marine heatwave SST warming or storm surge displacement over live sector telemetry.</p>
+            <div class="form-row">
+                <label for="scenarioTypeSelect">Scenario Type:</label>
+                <select id="scenarioTypeSelect" class="styled-select">
+                    <option value="sst_warming">Marine Heatwave / SST Warming Anomaly</option>
+                    <option value="cyclone_shift">Tropical Storm / Forecast Surge (+24h)</option>
+                </select>
+            </div>
+            <div class="form-row">
+                <label for="deltaRange">Intensity Perturbation (Delta):</label>
+                <div class="range-wrapper">
+                    <input type="range" id="deltaRange" min="0.5" max="3.0" step="0.5" value="1.5">
+                    <span id="deltaValueDisplay" class="range-display">+1.5 °C</span>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button type="button" id="runSimulationBtn" class="btn btn-primary">Run Simulation Model</button>
+            </div>
+            <div id="simulationResultBox" class="sim-result-box hidden"></div>
+        </div>
+    </dialog>
 
-    <!-- Leaflet JS -->
+    <!-- Native Modal Dialog 3: Marine S-GMKG Knowledge Graph Viewer -->
+    <dialog id="kgDialog" class="native-dialog glass-panel kg-modal-card" closedby="any">
+        <div class="modal-header">
+            <h2>🕸️ Marine S-GMKG Knowledge Graph Explorer</h2>
+            <form method="dialog"><button class="modal-close-btn" aria-label="Close knowledge graph">&times;</button></form>
+        </div>
+        <div class="modal-body">
+            <p>Spatially-explicit Geospatial Modeling Knowledge Graph (GeoGraphRAG) guiding valid tool chains.</p>
+            <div id="kgGraphContainer" class="kg-graph-canvas" role="region" aria-label="Knowledge graph nodes" tabindex="0"></div>
+        </div>
+    </dialog>
+
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="js/i18n.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

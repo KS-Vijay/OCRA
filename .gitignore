@@ -1,0 +1,41 @@
+# Environments & Secrets
+.env
+.env.*
+backend/.env
+backend/.env.*
+!.env.example
+!backend/.env.example
+
+# Python Virtual Environments & Caches
+.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local Large Datasets (Tide Harmonic Grids)
+backend/app/data/tide_models/
+
+# Generated Scratch / Office Temp Files
+temp_report.html
+# Generated Scratch, Reports, Docs & PDFs
+# Generated Scratch, Reports, Docs, Plans & PDFs
+/*.html
+*.doc
+*.docx
+*.pdf
+build_pdf.py
+~$*
+*Plan*.md
+ORCA_Agents_Industry_Grade_Plan.md
+PROJECT_BLUEPRINT.md
+
+# OS / Editor
+.DS_Store
+Thumbs.db

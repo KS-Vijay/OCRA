@@ -1,0 +1,23 @@
+{
+  "name": "ORCA-Agents Marine Intelligence",
+  "short_name": "ORCA Marine",
+  "description": "Evidence-based marine advisory, safe routing, tides, and offline geofence safety for Indian coastal stakeholders.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070d1a",
+  "theme_color": "#00f5d4",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
