@@ -180,8 +180,8 @@ class TideProvider:
                     dataset=f"{model_name} (Local Harmonic Constituents)",
                     access_tier="Tier 2 (Local Harmonic Model)",
                     acquired_at=utc_now_iso(),
-                    is_live=True,
-                    note="Astronomical harmonic tide computed locally; combine with Open-Meteo wave/wind surge.",
+                    is_live=False,
+                    note="Astronomical harmonic prediction computed locally from offline constituents (not a live tide-gauge feed); combine with Open-Meteo wave/wind surge.",
                 ),
             }
             self.cache.set(cache_key, res)

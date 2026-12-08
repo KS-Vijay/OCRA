@@ -350,7 +350,7 @@
         parts.push(el("div", { class: "advisory-foot" },
             el("button", { type: "button", class: "mini-btn", text: "🔊 Listen", onclick: () => { if (!speak(latestVoice.text, r.detected_language)) toast("Speech is not available in this browser."); } }),
             fbUp, fbDown,
-            el("span", { class: "muted small", text: `confidence ${Math.round((r.confidence_score || 0) * 100)}%` }),
+            el("span", { class: "muted small", text: `live feeds ${Math.round((r.confidence_score || 0) * 100)}%` }),
             el("span", { class: "disclaimer", text: r.official_disclaimer })));
 
         return el("article", { class: "advisory", "aria-label": "ORCA advisory" }, ...parts);

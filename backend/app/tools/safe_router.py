@@ -68,11 +68,21 @@ def compute_safe_route(
             elif any(poly.contains(pt) for poly in caution_polys):
                 cost_grid[r, c] = 3.5
 
-    # Ensure goal is reachable if its exact center slipped onto a boundary edge
+    # Ensure start & goal cells remain reachable in the discrete grid
+    cost_grid[start_rc] = 1.0
     if np.isinf(cost_grid[goal_rc]):
         cost_grid[goal_rc] = 3.5
 
-    path_cells = _astar(cost_grid, grid_lons, grid_lats, start_rc, goal_rc, blocked_polys)
+    path_cells = _astar(
+        cost_grid,
+        grid_lons,
+        grid_lats,
+        start_rc,
+        goal_rc,
+        blocked_polys,
+        exact_start=start_coord,
+        exact_goal=goal_coord,
+    )
     if not path_cells:
         return {
             "route_available": False,
@@ -83,8 +93,15 @@ def compute_safe_route(
             "zero_encroachment_verified": True,
         }
 
-    # Simplify waypoints only when shortcut segments stay clear of blocked polygons
-    raw_coords = [start_coord] + [[round(float(grid_lons[c]), 4), round(float(grid_lats[r]), 4)] for r, c in path_cells[1:-1]] + [goal_coord]
+    # Build exact coordinates matching A*-verified segments (avoid rounding-induced crossings)
+    if len(path_cells) == 1:
+        raw_coords = [start_coord, goal_coord]
+    else:
+        raw_coords = (
+            [start_coord]
+            + [[round(float(grid_lons[c]), 4), round(float(grid_lats[r]), 4)] for r, c in path_cells[1:-1]]
+            + [goal_coord]
+        )
     waypoints = _simplify_waypoints(raw_coords, blocked_polys)
 
     total_dist = sum(calculate_distance_km(waypoints[i], waypoints[i + 1]) for i in range(len(waypoints) - 1))
@@ -93,6 +110,21 @@ def compute_safe_route(
     # SNVR verification: check entire LineString against blocked polygons
     route_line = LineString(waypoints)
     encroached = any(route_line.intersects(poly) for poly in blocked_polys)
+    if encroached and len(raw_coords) >= 2 and not any(LineString(raw_coords).intersects(poly) for poly in blocked_polys):
+        waypoints = raw_coords
+        total_dist = sum(calculate_distance_km(waypoints[i], waypoints[i + 1]) for i in range(len(waypoints) - 1))
+        first_bearing = calculate_compass_bearing(waypoints[0], waypoints[1]) if len(waypoints) > 1 else "N/A"
+        encroached = False
+
+    if encroached:
+        return {
+            "route_available": False,
+            "reason": "Direct sea approach intersects an active hazard, MPA, shipping channel, or IMBL buffer. Remain clear.",
+            "waypoints": [],
+            "total_distance_km": 0.0,
+            "initial_bearing": "N/A",
+            "zero_encroachment_verified": True,
+        }
 
     return {
         "route_available": True,
@@ -118,12 +150,21 @@ def _astar(
     start: Tuple[int, int],
     goal: Tuple[int, int],
     blocked_polys: List[Any],
+    exact_start: Optional[List[float]] = None,
+    exact_goal: Optional[List[float]] = None,
 ) -> List[Tuple[int, int]]:
     rows, cols = cost_grid.shape
     open_heap: List[Tuple[float, Tuple[int, int]]] = [(0.0, start)]
     came_from: Dict[Tuple[int, int], Tuple[int, int]] = {}
     g_score: Dict[Tuple[int, int], float] = {start: 0.0}
     neighbors = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]
+
+    def _cell_coord(cell: Tuple[int, int]) -> List[float]:
+        if cell == start and exact_start is not None:
+            return exact_start
+        if cell == goal and exact_goal is not None:
+            return exact_goal
+        return [round(float(grid_lons[cell[1]]), 4), round(float(grid_lats[cell[0]]), 4)]
 
     while open_heap:
         _, current = heapq.heappop(open_heap)
@@ -136,7 +177,7 @@ def _astar(
             return path
 
         cr, cc = current
-        curr_coord = [float(grid_lons[cc]), float(grid_lats[cr])]
+        curr_coord = _cell_coord(current)
 
         for dr, dc in neighbors:
             nr, nc = cr + dr, cc + dc
@@ -145,17 +186,17 @@ def _astar(
             cell_penalty = cost_grid[nr, nc]
             if np.isinf(cell_penalty):
                 continue
-            nxt_coord = [float(grid_lons[nc]), float(grid_lats[nr])]
+            nxt = (nr, nc)
+            nxt_coord = _cell_coord(nxt)
             seg = LineString([curr_coord, nxt_coord])
             if any(seg.intersects(poly) for poly in blocked_polys):
                 continue
             step_km = calculate_distance_km(curr_coord, nxt_coord)
             tentative_g = g_score[current] + step_km * cell_penalty
-            nxt = (nr, nc)
             if tentative_g < g_score.get(nxt, float("inf")):
                 came_from[nxt] = current
                 g_score[nxt] = tentative_g
-                h = calculate_distance_km(nxt_coord, [float(grid_lons[goal[1]]), float(grid_lats[goal[0]])])
+                h = calculate_distance_km(nxt_coord, _cell_coord(goal))
                 heapq.heappush(open_heap, (tentative_g + h, nxt))
 
     return []

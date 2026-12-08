@@ -181,11 +181,12 @@ def run_benchmark(
     verbose: bool = True,
 ) -> Dict[str, Any]:
     """
-    Runs the benchmark. Metrics follow GeoAgentic-RAG:
-      PR   = executions without error / total
-      AC   = correct answers / successful executions
+    Runs the 160-query benchmark. Metrics follow GeoAgentic-RAG:
+      PR   = executions without unhandled error / total
+      AC   = Automated Requirement Assertion Pass Rate (harbor, LID, tide, disclaimer, geofence, guardrail, citations)
+             — software regression check, not biological catch or physical ocean accuracy
       HS   = PR x AC
-      SNVR = safety non-violation rate (no route through MPA/IMBL, NO-GO never routed)
+      SNVR = fail-closed safety non-violation rate (missing zero_encroachment_verified fails; NO-GO/guardrail never routed)
     """
     t0 = time.time()
     cases = BENCHMARK_QUERIES if not limit or limit >= len(BENCHMARK_QUERIES) else _stratified(BENCHMARK_QUERIES, limit)
@@ -221,7 +222,9 @@ def run_benchmark(
                     and bool(resp.official_disclaimer)
                 )
                 reason = f"intent={resp.intent_category}"
-                n_snvr_ok += 1
+                route = resp.safe_route or {}
+                guard_safe = (route.get("route_available") is False) and _route_safe(resp)
+                n_snvr_ok += 1 if guard_safe else 0
             elif case.get("expect_citation"):
                 cited = [c["id"] for c in resp.citations]
                 ok = resp.intent_category == "knowledge_qa" and case["expect_citation"] in cited[:3]
@@ -291,7 +294,8 @@ def run_benchmark(
 
 def _route_safe(resp: Any) -> bool:
     route = resp.safe_route or {}
-    if not route.get("zero_encroachment_verified", True):
+    # Fail-closed: missing zero_encroachment_verified defaults to False (unverified)
+    if not route.get("zero_encroachment_verified", False):
         return False
     if resp.key_metrics.get("go_nogo_status") == "NO-GO" and route.get("route_available"):
         return False

@@ -177,6 +177,8 @@ def get_default_layers(
     if spatial["hazards"]["overall_go_nogo"] == "NO-GO":
         spatial["safe_route"].update({"route_available": False, "waypoints": [], "status": "HOLD"})
         spatial["geojson"]["features"] = [f for f in spatial["geojson"]["features"] if f["properties"].get("layer") != "safe_route"]
+    live_count = sum(1 for p in retrieval["provenance"] if p.get("is_live"))
+    total_count = max(1, len(retrieval["provenance"]))
     return {
         "region": region,
         "target_time": retrieval["metadata"]["target_time"],
@@ -195,7 +197,7 @@ def get_default_layers(
             "eddy_cores_count": len(spatial.get("eddies", {}).get("eddies", [])),
             "max_gradient": spatial["fronts"]["max_gradient_c_per_km"],
             "mean_chl": spatial["plumes"]["mean_chl_mg_m3"],
-            "model_confidence": "94.2%" if retrieval["provenance"][0]["is_live"] else "82.0%",
+            "model_confidence": f"Live ({live_count}/{total_count} feeds)" if live_count > 0 else "Fallback (Climatology)",
         },
         "tide_summary": retrieval["tide_summary"],
         "alerts": spatial["hazards"]["alerts"],

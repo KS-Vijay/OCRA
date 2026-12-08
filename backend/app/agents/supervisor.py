@@ -277,6 +277,10 @@ class SupervisorAgent:
         hazards = spatial["hazards"]
         atm = retrieved["atmospheric_hazards"]
 
+        live_count = sum(1 for p in retrieved["provenance"] if p.get("is_live"))
+        total_count = max(1, len(retrieved["provenance"]))
+        source_ratio = round(live_count / total_count, 3)
+
         key_metrics = {
             "reference_harbor": harbor["name"],
             "vessel_class": resolved_vessel,
@@ -289,7 +293,7 @@ class SupervisorAgent:
             "safe_pfz_count": spatial["safe_zones_count"],
             "eddy_cores_count": len(spatial.get("eddies", {}).get("eddies", [])),
             "offshore_hazard_status": hazards["overall_go_nogo"],
-            "model_confidence": "94.2%" if retrieved["provenance"][0]["is_live"] else "82.0% (Fallback)",
+            "model_confidence": f"Live ({live_count}/{total_count} feeds)" if live_count > 0 else "Fallback (Climatology)",
         }
 
         return QueryResponse(
@@ -318,7 +322,7 @@ class SupervisorAgent:
             citations=artifacts.get("citations", []),
             llm_summary=advisory.get("llm_summary"),
             llm_used=bool(advisory.get("llm_used")),
-            confidence_score=0.942 if retrieved["provenance"][0]["is_live"] else 0.82,
+            confidence_score=source_ratio,
             execution_time_ms=round(elapsed_ms, 1),
         )
 
@@ -625,14 +629,14 @@ class SupervisorAgent:
         advisory = artifacts["advisory_result"]
 
         clamped = False
-        if hazards["overall_go_nogo"] == "NO-GO":
+        if hazards["overall_go_nogo"] == "NO-GO" or (route.get("route_available") and not route.get("zero_encroachment_verified", False)):
             if route.get("route_available") or route.get("waypoints"):
                 route["route_available"] = False
                 route["status"] = "HOLD"
                 route["waypoints"] = []
                 route["zero_encroachment_verified"] = True
                 clamped = True
-            if "no-go" not in advisory["advisory_text"].lower() and "remain in harbor" not in advisory["advisory_text"].lower():
+            if hazards["overall_go_nogo"] == "NO-GO" and "no-go" not in advisory["advisory_text"].lower() and "remain in harbor" not in advisory["advisory_text"].lower():
                 advisory["advisory_text"] = "**[SAFETY RAIL: NO-GO]** Remain in harbor.\n\n" + advisory["advisory_text"]
                 clamped = True
             summary = advisory.get("llm_summary")
