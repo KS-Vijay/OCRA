@@ -59,7 +59,7 @@ flowchart LR
 
 ## Coverage
 
-- **7 Coastal Sectors & 10 Harbors (`static_ground_truth.py`):**
+- **7 Coastal Sectors & 11 Harbors (`static_ground_truth.py`):**
   - **Bay of Bengal:** Visakhapatnam Fishing Harbor, Chennai Kasimedu Harbor
   - **Palk Bay & Gulf of Mannar:** Rameswaram / Mandapam Jetty, Thoothukudi (Tuticorin) Harbor
   - **Odisha & West Bengal:** Paradeep Harbor, Digha / Sankarpur Fishing Harbor

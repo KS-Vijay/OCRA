@@ -221,8 +221,24 @@
                 .map(([k, v]) => `<div class="pop-row"><span>${escapeHTML(k)}</span><span>${escapeHTML(v)}</span></div>`).join("");
     }
 
+    const LAYER_THEMES = {
+        light: {
+            pfzSafe: "#d99a00", pfzSafeFill: "#f2b705", caution: "#e0700f", nogo: "#b42318",
+            front: "#0e7490", eddyCyc: "#0e7490", eddyAnti: "#9a5800", chl: "#17734a",
+            route: "#0b1f3a", routeClass: "", hazard: "#b42318", mpa: "#6e3caa", imbl: "#b42318",
+            harborHtml: '<div class="harbor-icon" style="width:22px;height:22px">⚓</div>', harborSize: 22,
+        },
+        dark: {
+            pfzSafe: "#ffb020", pfzSafeFill: "#ffb020", caution: "#ff8a3d", nogo: "#ff4d5e",
+            front: "#38e1ff", eddyCyc: "#38e1ff", eddyAnti: "#ffcf5a", chl: "#3ef0a0",
+            route: "#e9fbff", routeClass: "ops-route", hazard: "#ff4d5e", mpa: "#b388ff", imbl: "#ff4d5e",
+            harborHtml: '<div class="ops-pin"><i></i><b>⚓</b></div>', harborSize: 34,
+        },
+    };
+
     /** Renders ORCA GeoJSON into keyed layer groups. Returns bounds of operational features. */
-    function renderOceanLayers(groups, geojson) {
+    function renderOceanLayers(groups, geojson, themeName = "light") {
+        const T = LAYER_THEMES[themeName] || LAYER_THEMES.light;
         Object.values(groups).forEach((g) => g.clearLayers());
         const bounds = L.latLngBounds([]);
         for (const f of (geojson && geojson.features) || []) {
@@ -234,43 +250,43 @@
             let group = groups[t];
             if (t === "harbor") {
                 layer = L.marker(ll(g.coordinates), {
-                    icon: L.divIcon({ className: "", html: '<div class="harbor-icon" style="width:22px;height:22px">⚓</div>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+                    icon: L.divIcon({ className: "", html: T.harborHtml, iconSize: [T.harborSize, T.harborSize], iconAnchor: [T.harborSize / 2, T.harborSize / 2] }),
                     title: p.name,
                 }).bindPopup(popup(p.name, [["Landmark", p.landmark], ["State", p.state], ["Registered craft", p.vessels_active]]));
                 bounds.extend(ll(g.coordinates));
             } else if (t === "pfz_zone") {
-                const color = p.safety === "SAFE" ? "#d99a00" : p.safety === "CAUTION" ? "#e0700f" : "#b42318";
-                layer = L.polygon(g.coordinates[0].map(ll), { color, weight: 2, fillColor: color === "#d99a00" ? "#f2b705" : color, fillOpacity: 0.38 })
+                const color = p.safety === "SAFE" ? T.pfzSafe : p.safety === "CAUTION" ? T.caution : T.nogo;
+                layer = L.polygon(g.coordinates[0].map(ll), { color, weight: 2, fillColor: color === T.pfzSafe ? T.pfzSafeFill : color, fillOpacity: themeName === "dark" ? 0.26 : 0.38 })
                     .bindPopup(popup(p.name, [
                         ["Status", localVerdict(p.safety)], ["Bearing", p.bearing], ["Distance", `${p.distance_km} km`],
                         ["Depth", p.depth], ["Species", translateSpecies(p.species)], ["SST", `${p.sst} °C`], ["Chl-a", `${p.chl} mg/m³`], ["Wave", `${p.wave_m} m`],
                     ]));
                 g.coordinates[0].forEach((c) => bounds.extend(ll(c)));
             } else if (t === "thermal_front") {
-                layer = L.polyline(g.coordinates.map(ll), { color: "#0e7490", weight: 3, dashArray: "6 6" })
+                layer = L.polyline(g.coordinates.map(ll), { color: T.front, weight: 3, dashArray: "6 6" })
                     .bindPopup(popup(p.name, [["|∇SST|", `${p.gradient} °C/km`], ["Core SST", p.sst_core], ["Upwelling", p.upwelling]]));
             } else if (t === "eddy_core") {
                 group = groups.thermal_front;
                 const cyc = String(p.polarity || "").includes("Cyclonic") && !String(p.polarity || "").includes("Anti");
-                layer = L.circleMarker(ll(g.coordinates), { radius: 10, color: cyc ? "#0e7490" : "#9a5800", weight: 2, dashArray: "3 3", fillOpacity: 0.12 })
+                layer = L.circleMarker(ll(g.coordinates), { radius: 10, color: cyc ? T.eddyCyc : T.eddyAnti, weight: 2, dashArray: "3 3", fillOpacity: 0.12 })
                     .bindPopup(popup(p.name, [["Polarity", p.polarity], ["Okubo–Weiss W", `${p.okubo_weiss}×10⁻¹⁰ s⁻²`], ["Vorticity", `${p.vorticity}×10⁻⁵ s⁻¹`], ["SLA", `${p.sla_m} m`]]));
             } else if (t === "chlorophyll_plume") {
-                layer = L.polygon(g.coordinates[0].map(ll), { color: "#17734a", weight: 1, fillColor: "#17734a", fillOpacity: 0.22 })
+                layer = L.polygon(g.coordinates[0].map(ll), { color: T.chl, weight: 1, fillColor: T.chl, fillOpacity: themeName === "dark" ? 0.14 : 0.22 })
                     .bindPopup(popup(p.name, [["Mean Chl-a", `${p.mean_chl} mg/m³`], ["Plankton", p.density]]));
             } else if (t === "safe_route") {
-                layer = L.polyline(g.coordinates.map(ll), { color: "#0b1f3a", weight: 4, opacity: 0.95 })
+                layer = L.polyline(g.coordinates.map(ll), { color: T.route, weight: themeName === "dark" ? 3 : 4, opacity: 0.95, className: T.routeClass })
                     .bindPopup(popup(p.name, [["Distance", `${p.distance_km} km`], ["Initial bearing", p.bearing], ["Encroachment", p.zero_encroachment ? "None (verified)" : "Check"]]));
                 g.coordinates.forEach((c) => bounds.extend(ll(c)));
             } else if (t === "hazard_zone") {
-                layer = L.polygon(g.coordinates[0].map(ll), { color: "#b42318", weight: 1.5, dashArray: "4 4", fillColor: "#b42318", fillOpacity: 0.28 })
+                layer = L.polygon(g.coordinates[0].map(ll), { color: T.hazard, weight: 1.5, dashArray: "4 4", fillColor: T.hazard, fillOpacity: themeName === "dark" ? 0.2 : 0.28 })
                     .bindPopup(popup(p.name, [["Wave Hs", `${p.wave_height_m} m`], ["Wind", `${p.wind_speed_knots} kt`], ["Level", p.alert_level]]));
             } else if (t === "mpa") {
                 group = groups.limits;
-                layer = L.polygon(g.coordinates[0].map(ll), { color: "#6e3caa", weight: 1.5, dashArray: "5 5", fillColor: "#6e3caa", fillOpacity: 0.14 })
+                layer = L.polygon(g.coordinates[0].map(ll), { color: T.mpa, weight: 1.5, dashArray: "5 5", fillColor: T.mpa, fillOpacity: 0.14 })
                     .bindPopup(popup(p.name, [["Type", p.type], ["Rule", p.regulation]]));
             } else if (t === "imbl") {
                 group = groups.limits;
-                layer = L.polyline(g.coordinates.map(ll), { color: "#b42318", weight: 2.5, dashArray: "10 6" })
+                layer = L.polyline(g.coordinates.map(ll), { color: T.imbl, weight: 2.5, dashArray: "10 6" })
                     .bindPopup(popup(p.name, [["Alert buffer", `${p.buffer_nm} nm`], ["Rule", p.regulation]]));
             }
             if (layer && group) group.addLayer(layer);

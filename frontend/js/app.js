@@ -1,13 +1,13 @@
 // ORCA shell: routing, header status, accessibility controls.
 (function () {
     const { $, $$, api, state, setState, store } = ORCA;
-    const VIEWS = ["board", "console", "bulletins", "lab", "knowledge", "evaluation"];
+    const VIEWS = ["ops", "board", "console", "bulletins", "lab", "knowledge", "evaluation"];
     const initialised = new Set();
 
     function route() {
         const hash = window.location.hash.replace(/^#\/?/, "");
         const [name, query] = hash.split("?");
-        const view = VIEWS.includes(name) ? name : "board";
+        const view = VIEWS.includes(name) ? name : "ops";
         const params = new URLSearchParams(query || "");
 
         document.body.dataset.view = view;

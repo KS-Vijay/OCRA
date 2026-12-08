@@ -115,6 +115,7 @@
             loadLayers(true);
         }
         setTimeout(() => map.invalidateSize(), 60);
+        if (params && params.get("cockpit") === "1") openCockpit();
     }
 
     function setPersona(p, silent) {

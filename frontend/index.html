@@ -11,12 +11,164 @@
     <meta name="theme-color" content="#0b1f3a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif+Display:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&family=Noto+Serif+Display:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
     <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/ops.css">
 </head>
-<body data-persona="fisherman" data-view="board">
+<body data-persona="fisherman" data-view="ops">
     <a class="skip-link" href="#main">Skip to main content</a>
+
+    <!-- ======================= OPS DECK (immersive mode) ======================= -->
+    <section class="ops" id="view-ops" hidden aria-label="ORCA ops deck">
+        <div id="opsMap" class="ops-map" role="application" aria-label="Ocean map"></div>
+        <div class="ops-vignette" aria-hidden="true"></div>
+
+        <header class="ops-top glass">
+            <div class="ops-brand">
+                <svg viewBox="0 0 48 48" aria-hidden="true">
+                    <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <circle cx="24" cy="24" r="14" fill="none" stroke="currentColor" stroke-width="1" stroke-dasharray="2 3" opacity=".6"/>
+                    <path d="M24 4 L27 24 L24 44 L21 24 Z" fill="currentColor"/>
+                    <path d="M9 31c4-3 8-3 12 0s8 3 12 0 6-2 6-2" fill="none" stroke="#ffb020" stroke-width="2.2" stroke-linecap="round"/>
+                </svg>
+                <div><b>ORCA</b><span>Ops deck</span></div>
+            </div>
+            <nav class="ops-sectors" id="opsSectors" aria-label="Coastal sectors"></nav>
+            <div class="ops-top-right">
+                <div class="ops-seg" id="opsVessel" role="radiogroup" aria-label="Vessel class">
+                    <button type="button" role="radio" data-vessel="class_a" title="Class A · Canoe / Kattumaram">A</button>
+                    <button type="button" role="radio" data-vessel="class_b" title="Class B · Motorised FRP">B</button>
+                    <button type="button" role="radio" data-vessel="class_c" title="Class C · Mechanised trawler">C</button>
+                </div>
+                <label class="ops-select"><span class="sr-only">Language</span>
+                    <select id="opsLang" aria-label="Advisory language">
+                        <option value="auto">Auto</option><option value="en">EN</option><option value="hi">हिन्दी</option>
+                        <option value="ta">தமிழ்</option><option value="te">తెలుగు</option><option value="ml">മലയാളം</option>
+                        <option value="kn">ಕನ್ನಡ</option><option value="mr">मराठी</option><option value="gu">ગુજરાતી</option>
+                        <option value="or">ଓଡ଼ିଆ</option><option value="bn">বাংলা</option>
+                    </select>
+                </label>
+                <span class="ops-clock" title="Indian Standard Time"><i class="ops-pulse" id="opsFeedDot"></i><span id="opsClock">--:--</span><small>IST</small></span>
+                <button type="button" class="ops-kbd" id="opsCmdBtn" title="Command palette (Ctrl+K)">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                    <span>Search or ask</span><kbd>Ctrl K</kbd>
+                </button>
+                <a class="ops-mode" href="#/board" title="Switch to the official bulletin layout">Bulletin mode</a>
+            </div>
+        </header>
+
+        <div class="ops-layers glass" id="opsLayers" role="group" aria-label="Map layers">
+            <button type="button" class="on" data-layer="pfz_zone"><i style="--c:#ffb020"></i>Zones</button>
+            <button type="button" class="on" data-layer="safe_route"><i style="--c:#e9fbff"></i>Route</button>
+            <button type="button" class="on" data-layer="thermal_front"><i style="--c:#38e1ff"></i>Fronts</button>
+            <button type="button" class="on" data-layer="chlorophyll_plume"><i style="--c:#3ef0a0"></i>Chl-a</button>
+            <button type="button" class="on" data-layer="hazard_zone"><i style="--c:#ff4d5e"></i>Hazards</button>
+            <button type="button" class="on" data-layer="limits"><i style="--c:#b388ff"></i>Limits</button>
+            <button type="button" data-base="sat"><i style="--c:#7a8ca3"></i>Satellite</button>
+        </div>
+
+        <aside class="ops-left glass" id="opsLeft" aria-label="Ask ORCA">
+            <div class="ops-head">
+                <div class="ops-persona" role="tablist" aria-label="Persona">
+                    <button type="button" role="tab" data-persona="fisherman">Fisher</button>
+                    <button type="button" role="tab" data-persona="authority">Port authority</button>
+                    <button type="button" role="tab" data-persona="researcher">Researcher</button>
+                </div>
+                <button type="button" class="ops-icon" id="opsNewSession" title="Start a new conversation">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 0 2-4.5M4 3v3.5h3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+            <ol class="ops-pipe" id="opsPipe" aria-label="Agent pipeline">
+                <li data-i="0"><i></i><span>Plan</span></li>
+                <li data-i="1"><i></i><span>Data</span></li>
+                <li data-i="2"><i></i><span>Analyse</span></li>
+                <li data-i="3"><i></i><span>Evidence</span></li>
+                <li data-i="4"><i></i><span>Advise</span></li>
+                <li data-i="5"><i></i><span>Safety</span></li>
+            </ol>
+            <div class="ops-chat" id="opsChat" aria-live="polite"></div>
+            <div class="ops-prompts" id="opsPrompts"></div>
+            <form class="ops-compose" id="opsForm">
+                <button type="button" class="ops-icon" id="opsMic" title="Speak your question">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="2.5" width="6" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                </button>
+                <label class="sr-only" for="opsInput">Ask ORCA</label>
+                <textarea id="opsInput" rows="1" placeholder="Ask about fish, sea, tides…"></textarea>
+                <button type="submit" class="ops-send" id="opsSend" title="Send">
+                    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h12M10 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+            </form>
+        </aside>
+
+        <aside class="ops-right glass" id="opsRight" aria-label="Sea conditions">
+            <div class="ops-verdict" id="opsVerdict">
+                <svg class="ops-gauge" viewBox="0 0 220 132" aria-hidden="true">
+                    <g id="opsGaugeBands"></g>
+                    <g id="opsGaugeTicks"></g>
+                    <g id="opsGaugeNeedle" class="ops-needle"><path d="M110 112 L106 108 L110 30 L114 108 Z"/><circle cx="110" cy="112" r="6"/></g>
+                </svg>
+                <div class="ops-verdict-text">
+                    <span class="ops-stamp" id="opsStamp">—</span>
+                    <span class="ops-hs"><b id="opsHs">—</b> m wave height</span>
+                </div>
+                <p class="ops-harbor" id="opsHarbor">Loading sector…</p>
+                <p class="ops-limit" id="opsLimit"></p>
+            </div>
+            <div class="ops-tiles" id="opsTiles"></div>
+            <div class="ops-card ops-route-card" id="opsRoute">
+                <svg class="ops-compass" viewBox="0 0 100 100" aria-hidden="true">
+                    <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(160,200,230,.25)"/>
+                    <g id="opsCompassTicks"></g>
+                    <text x="50" y="17" text-anchor="middle">N</text>
+                    <g id="opsCompassNeedle" class="ops-compass-needle"><path d="M50 12 L55 50 L50 56 L45 50 Z"/></g>
+                    <circle cx="50" cy="50" r="3"/>
+                </svg>
+                <div>
+                    <span class="ops-label">Recommended course</span>
+                    <b id="opsBearing">—</b>
+                    <span id="opsRouteMeta" class="ops-sub">—</span>
+                </div>
+            </div>
+            <div class="ops-section-title"><span>Fishing zones</span><small id="opsPfzCount"></small></div>
+            <ol class="ops-pfz" id="opsPfz"></ol>
+            <div class="ops-feeds" id="opsFeeds"></div>
+            <a class="ops-cockpit-link" href="#/console?cockpit=1">Open at-sea cockpit (offline GPS boundary watch) →</a>
+        </aside>
+
+        <div class="ops-dock glass" id="opsDock">
+            <button type="button" class="ops-play" id="opsPlay" title="Play the 72-hour forecast (Space)" aria-pressed="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path class="i-play" d="M6 4l10 6-10 6z" fill="currentColor"/><path class="i-pause" d="M5 4h3.5v12H5zM11.5 4H15v12h-3.5z" fill="currentColor"/></svg>
+            </button>
+            <div class="ops-dock-main">
+                <div class="ops-dock-head">
+                    <span class="ops-label">Forecast · 72 h</span>
+                    <b id="opsWhen">Now</b>
+                    <span class="ops-dock-read" id="opsReadout"></span>
+                    <span class="ops-dock-legend"><i class="lg-wave"></i>wave height <i class="lg-wind"></i>wind</span>
+                </div>
+                <div class="ops-chart-wrap">
+                    <svg class="ops-chart" id="opsChart" preserveAspectRatio="none" aria-hidden="true"></svg>
+                    <input type="range" id="opsHour" min="0" max="71" step="1" value="0" aria-label="Forecast hour">
+                </div>
+            </div>
+        </div>
+
+        <nav class="ops-mobile-tabs" id="opsTabs" aria-label="Panels">
+            <button type="button" data-tab="ask" class="on">Ask</button>
+            <button type="button" data-tab="sea">Conditions</button>
+            <button type="button" data-tab="time">Forecast</button>
+        </nav>
+
+        <div class="ops-palette" id="opsPalette" hidden role="dialog" aria-modal="true" aria-label="Command palette">
+            <div class="ops-palette-box">
+                <input id="opsPaletteInput" type="text" placeholder="Jump to a sector, switch vessel, or type a question…" autocomplete="off" aria-label="Command">
+                <ul id="opsPaletteList" role="listbox"></ul>
+                <p class="ops-palette-foot"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> run · <kbd>Esc</kbd> close · <kbd>Space</kbd> play forecast · <kbd>/</kbd> ask</p>
+            </div>
+        </div>
+    </section>
+
     <div class="tricolour" aria-hidden="true"><span></span><span></span><span></span></div>
 
     <!-- Utility bar (GIGW-style accessibility & language controls) -->
@@ -82,6 +234,7 @@
             </div>
         </div>
         <nav class="wrap primary-nav" aria-label="Primary">
+            <a href="#/ops" data-nav="ops" class="nav-ops"><span class="nav-num">◉</span>Ops Deck</a>
             <a href="#/board" data-nav="board"><span class="nav-num">01</span>Status Board</a>
             <a href="#/console" data-nav="console"><span class="nav-num">02</span>Advisory Console</a>
             <a href="#/bulletins" data-nav="bulletins"><span class="nav-num">03</span>Bulletins</a>
@@ -521,6 +674,7 @@
     <script src="js/lab.js"></script>
     <script src="js/knowledge.js"></script>
     <script src="js/evaluation.js"></script>
+    <script src="js/ops.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

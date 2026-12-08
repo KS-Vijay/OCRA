@@ -1,8 +1,9 @@
-const CACHE_NAME = "orca-agents-v5";
+const CACHE_NAME = "orca-agents-v6";
 const SHELL_ASSETS = [
   "/",
   "/index.html",
   "/css/styles.css",
+  "/css/ops.css",
   "/js/i18n.js",
   "/js/core.js",
   "/js/board.js",
@@ -11,6 +12,7 @@ const SHELL_ASSETS = [
   "/js/lab.js",
   "/js/knowledge.js",
   "/js/evaluation.js",
+  "/js/ops.js",
   "/js/app.js",
   "/manifest.json",
   "/assets/india_coastline.geojson",
